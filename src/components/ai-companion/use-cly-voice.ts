@@ -1,0 +1,51 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ClyVoiceSession, type VoiceEvent, type VoiceState } from '@/audio/voice-session'
+import { updateTranscript, updateMathTranscript, cancelPendingMath, type Transcript } from '@/audio/pcm'
+import { api, type Progress, type TeachingStyle } from '@/lib/cly-api'
+import { readMathSnippets } from '@/lib/math-types'
+
+export function useClyVoice({ conversationId, conversationBase = '/conversations', onEnded, onProgress }: { conversationId: string | null; conversationBase?: '/conversations' | '/dashboard/conversations'; onEnded: () => void; onProgress: (progress: Progress) => void }) {
+  const [state, setState] = useState<VoiceState>('idle')
+  const [turns, setTurns] = useState<Transcript[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const levelRef = useRef(0)
+  const controller = useRef<ClyVoiceSession | null>(null)
+  const callbacks = useRef({ onEnded, onProgress })
+  callbacks.current = { onEnded, onProgress }
+  const lifetime = useRef(0)
+  useEffect(() => {
+    const generation = ++lifetime.current
+    setState('idle'); setTurns([]); setError(null)
+    const valid = () => lifetime.current === generation
+    const session = new ClyVoiceSession({
+      level: levelRef,
+      onState: next => { if (valid()) setState(next) },
+      onError: message => { if (valid()) setError(message) },
+      onEnd: () => { if (valid()) callbacks.current.onEnded() },
+      onEvent: (event: VoiceEvent) => {
+        if (!valid()) return
+        if (event.type === 'transcript' && (event.role === 'USER' || event.role === 'ASSISTANT') && typeof event.text === 'string') {
+          const role = event.role
+          const math = role === 'ASSISTANT' ? readMathSnippets(event.math) : undefined
+          setTurns(current => updateTranscript(current, { role, text: event.text as string, final: event.final === true, id: typeof event.id === 'string' ? event.id : undefined, interrupted: event.interrupted === true, ...(math ? { math } : {}) }))
+        } else if (event.type === 'math') {
+          const items = readMathSnippets([{ id: event.id, latex: event.latex, ...(typeof event.caption === 'string' ? { caption: event.caption } : {}) }])
+          if (items?.[0]) setTurns(current => updateMathTranscript(current, items[0]!))
+        } else if (event.type === 'math_cancelled' && Array.isArray(event.ids)) {
+          const ids = new Set(event.ids.filter(id => typeof id === 'string'))
+          setTurns(current => cancelPendingMath(current, ids))
+        } else if (event.type === 'interrupted') {
+          setTurns(current => current.map((turn, index) => index === current.length - 1 && turn.role === 'ASSISTANT' ? { ...turn, interrupted: true } : turn))
+        } else if (event.type === 'progress' && event.progress && typeof event.progress === 'object') callbacks.current.onProgress(event.progress as Progress)
+      },
+    })
+    controller.current = session
+    return () => { ++lifetime.current; session.stop(false); if (controller.current === session) controller.current = null }
+  }, [conversationId, conversationBase])
+  const start = useCallback((voice?: string, language?: string, teachingStyle?: TeachingStyle, fallbacks?: { fallbackTeachingStyle?: TeachingStyle; fallbackVoice?: string }) => {
+    if (!conversationId) return
+    setTurns([]); setError(null)
+    void controller.current?.start(() => api<{ wsPath: string }>(`${conversationBase}/${encodeURIComponent(conversationId)}/voice-ticket`, { method: 'POST', body: { voice, language, teachingStyle, ...fallbacks } }))
+  }, [conversationId, conversationBase])
+  return { state, turns, error, levelRef, start, end: () => controller.current?.stop(), sendText: (text: string) => { setError(null); return controller.current?.sendText(text) ?? false }, clearTurns: () => setTurns([]), clearError: () => setError(null) }
+}

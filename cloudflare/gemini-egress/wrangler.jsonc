@@ -1,0 +1,15 @@
+{
+  // Relays Cly's Gemini traffic from a region the Gemini Developer API supports.
+  // Deploy from this folder with: npx wrangler deploy
+  "name": "ai-doubt-resolver-gemini-egress",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-02",
+  // Run next to GCP Mumbai, which is close to learners in India and supported by Gemini.
+  // Placement applies to the fetch handler, which is what the service binding calls.
+  "placement": { "region": "gcp:asia-south1" },
+  // Only reachable through a GEMINI_EGRESS service binding on the website's Worker.
+  // Named separately from the testing site's `cly-gemini-egress` so the two never overwrite each other.
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true }
+}

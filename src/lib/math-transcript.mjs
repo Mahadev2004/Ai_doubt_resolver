@@ -1,0 +1,199 @@
+import katex from 'katex';
+
+// Some Live models transcribe a function-shaped string instead of issuing the
+// function call. This is a display-only recovery path, never a tool executor.
+const NAME = 'show_math';
+const UNAVAILABLE = 'Equation could not be displayed. Please ask Cly to show it again.';
+const MAX_WRAPPER = 8192;
+const MAX_LATEX = 2000;
+const MAX_CAPTION = 160;
+const MAX_EQUATIONS = 4;
+const MAX_TOTAL_LATEX = 6000;
+const MAX_KNOWN_EQUATIONS = 128;
+const unsafeLatex = /\\(?:href|url|includegraphics|html\w*|def|gdef|edef|xdef|newcommand|renewcommand|let|global|require)\b/i;
+const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+
+function quoted(source, start) {
+  const quote = source[start];
+  if (quote !== '"' && quote !== "'") return null;
+  let at = start + 1;
+  while (at < source.length) {
+    if (source[at] === '\\') { at += 2; continue; }
+    if (source[at] === quote) return { raw: source.slice(start + 1, at), end: at + 1, quote };
+    at += 1;
+  }
+  return null;
+}
+
+// In the screenshot the strings are *not* JSON: \frac and \times have single
+// backslashes. JSON.parse would silently turn these into form feed and tab.
+// Decode pairs only when commands are consistently JSON-escaped; retain raw
+// TeX's double-backslash row separators in an otherwise raw expression.
+function decodeString(raw, quote, isLatex, jsonObject = false) {
+  const rawCommand = /(?:^|[^\\])(?:\\\\)*\\[A-Za-z]{2,}/.test(raw);
+  const escapedCommands = /\\\\[A-Za-z]{2,}/.test(raw);
+  const jsonEscaped = !isLatex || (!rawCommand && (escapedCommands || jsonObject));
+  let out = '';
+  for (let at = 0; at < raw.length; at += 1) {
+    const char = raw[at];
+    const next = raw[at + 1];
+    if (char !== '\\' || next === undefined) { out += char; continue; }
+    if (next === quote) { out += quote; at += 1; continue; }
+    if (jsonEscaped && next === '\\') { out += '\\'; at += 1; continue; }
+    if (jsonEscaped && next === 'n') { out += '\n'; at += 1; continue; }
+    if (jsonEscaped && next === 'r') { out += '\r'; at += 1; continue; }
+    if (jsonEscaped && next === 't') { out += '\t'; at += 1; continue; }
+    out += char;
+  }
+  return out;
+}
+
+/** Parse just the two documented string arguments; no JavaScript or coercion. */
+function argumentsFrom(source) {
+  let body = source.trim();
+  if (body[0] === '(' && body.at(-1) === ')') body = body.slice(1, -1).trim();
+  if (body[0] === '{' && body.at(-1) === '}') body = body.slice(1, -1);
+  const jsonObject = body.trimStart().startsWith('"');
+  const values = Object.create(null);
+  let at = 0;
+  const whitespace = () => { while (/\s/.test(body[at] ?? '') && at < body.length) at += 1; };
+  while (at < body.length) {
+    whitespace();
+    if (at === body.length) break;
+    let key;
+    if (body[at] === '"' || body[at] === "'") {
+      const item = quoted(body, at);
+      if (!item || /\\/.test(item.raw)) return null;
+      key = item.raw; at = item.end;
+    } else {
+      const item = body.slice(at).match(/^[A-Za-z_][A-Za-z_0-9]*/);
+      if (!item) return null;
+      key = item[0]; at += key.length;
+    }
+    if (!['latex', 'caption'].includes(key) || Object.hasOwn(values, key)) return null;
+    whitespace();
+    if (![':', '='].includes(body[at])) return null;
+    at += 1; whitespace();
+    const value = quoted(body, at);
+    if (!value) return null;
+    values[key] = decodeString(value.raw, value.quote, key === 'latex', jsonObject);
+    at = value.end; whitespace();
+    if (at === body.length) break;
+    if (body[at] !== ',') return null;
+    at += 1;
+  }
+  if (typeof values.latex !== 'string') return null;
+  const latex = values.latex.trim();
+  const caption = values.caption?.trim();
+  if (!latex || latex.length > MAX_LATEX || controls.test(latex)
+    || unsafeLatex.test(latex) || /\$|\\[\[\]()]/.test(latex)
+    || (caption !== undefined && (caption.length > MAX_CAPTION || /[\u0000-\u001f\u007f]/u.test(caption)))) return null;
+  try {
+    katex.renderToString(latex, { displayMode: true, throwOnError: true, trust: false,
+      strict: 'ignore', maxExpand: 300, maxSize: 12, macros: {} });
+  } catch { return null; }
+  return { latex, ...(caption ? { caption } : {}) };
+}
+
+function invocationAt(text, start) {
+  if (start > 0 && /[\w\\]/.test(text[start - 1])) return null;
+  let at = start;
+  if (text[at] === '\\') at += 1;
+  if (!text.startsWith(NAME, at)) return null;
+  at += NAME.length;
+  if (/[\w]/.test(text[at] ?? '')) return null;
+  while (/\s/.test(text[at] ?? '') && at < text.length) at += 1;
+  if (at === text.length) return { end: at, incomplete: true, nameOnly: true };
+  if (text[at] !== '{' && text[at] !== '(') return null;
+  const opening = at;
+  const stack = [];
+  let quote;
+  for (; at < text.length; at += 1) {
+    if (at - opening >= MAX_WRAPPER) return { end: text.length, invalid: true };
+    const char = text[at];
+    if (quote) {
+      if (char === '\\') { at += 1; continue; }
+      if (char === quote) quote = undefined;
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '{' || char === '(') stack.push(char);
+    else if (char === '}' || char === ')') {
+      if (stack.pop() !== (char === '}' ? '{' : '(')) return { end: at + 1, invalid: true };
+      if (!stack.length) {
+        const end = at + 1;
+        return { end, args: end - opening <= MAX_WRAPPER ? argumentsFrom(text.slice(opening, end)) : null };
+      }
+    }
+  }
+  return { end: text.length, incomplete: true };
+}
+
+function equationKey(value) { return value.trim().replace(/\s+/g, ' '); }
+
+/**
+ * Normalize the full accumulated assistant transcript, not individual deltas.
+ * A pending invocation is held until it is complete. Historical messages use
+ * final:true. knownMath suppresses only leaked copies of real equation cards.
+ */
+export function normalizeMathTranscript(text, { final = true, knownMath = [] } = {}) {
+  if (typeof text !== 'string' || !text) return typeof text === 'string' ? text : '';
+  // The server may include cancelled snippets here as well as the four visible
+  // cards. Keep their signatures so a transcript cannot resurrect a cancelled
+  // card after subsequent calls have filled the visible-card limit.
+  const seen = new Set(Array.isArray(knownMath) ? knownMath.slice(0, MAX_KNOWN_EQUATIONS)
+    .filter(item => item && typeof item.latex === 'string' && item.latex.length <= MAX_LATEX).map(item => equationKey(item.latex)) : []);
+  let equations = seen.size;
+  let total = [...seen].reduce((sum, value) => sum + value.length, 0);
+  const recover = call => {
+    if (call.incomplete) return final ? UNAVAILABLE : '';
+    if (!call.args) return UNAVAILABLE;
+    const { latex, caption } = call.args;
+    const key = equationKey(latex);
+    if (seen.has(key)) return '';
+    if (equations >= MAX_EQUATIONS || total + latex.length > MAX_TOTAL_LATEX) return UNAVAILABLE;
+    seen.add(key); equations += 1; total += latex.length;
+    // Captions are plain text. Drop an unexpected markup-bearing caption rather
+    // than allowing it to create extra math/code blocks beside the equation.
+    const label = caption && !/[`$\\<>]|\bshow_math\s*[{(]/.test(caption) ? `${caption}\n` : '';
+    return `\n${label}\\[${latex}\\]\n`;
+  };
+  let out = '';
+  let at = 0;
+  while (at < text.length) {
+    if (text[at] === '`') {
+      const marker = text.slice(at).match(/^`+/)[0];
+      const close = text.indexOf(marker, at + marker.length);
+      const body = text.slice(at + marker.length, close < 0 ? text.length : close);
+      const code = marker.length >= 3 ? body.replace(/^(?:json|javascript|js|text)?\s*\n/, '').trim() : body.trim();
+      const call = invocationAt(code, 0);
+      if (close < 0) {
+        const partial = code.startsWith('\\') ? `\\${NAME}`.startsWith(code) : NAME.startsWith(code);
+        out += call || (code && partial)
+          ? final ? (call && !call.nameOnly && call.end === code.length ? recover(call) : UNAVAILABLE) : ''
+          : text.slice(at);
+        break;
+      }
+      // Only an entire code span containing one recognized invocation qualifies.
+      // Code discussing the tool or performing any other operation is untouched.
+      out += call && !call.nameOnly && call.end === code.length
+        ? recover(call) : text.slice(at, close + marker.length);
+      at = close + marker.length;
+      continue;
+    }
+    if (text[at] === '\\' || text[at] === 's') {
+      const call = invocationAt(text, at);
+      if (call && (!call.nameOnly || text[at] === '\\' || !final)) {
+        out += recover(call); at = call.end; continue;
+      }
+      if (at === 0 || !/[\w\\]/.test(text[at - 1])) {
+        const rest = text.slice(at);
+        const name = text[at] === '\\' ? `\\${NAME}` : NAME;
+        if (name.startsWith(rest) && (!final || rest.startsWith('\\show'))) {
+          if (final) out += UNAVAILABLE;
+          break;
+        }
+      }
+    }
+    out += text[at]; at += 1;
+  }
+  return out;
+}

@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "skipLibCheck": false,
+    "types": ["node", "vite/client"],
+    "paths": {
+      "@/components/cly-tutor/*": ["../../src/components/ai-companion/*"],
+      "@/lib/cly-tutor/*": ["../nextjs/*"],
+      "@/*": ["../../src/*"]
+    }
+  },
+  "include": ["../nextjs/**/*.ts", "../nextjs/**/*.tsx", "./host-contracts.d.ts", "../../src/vite-env.d.ts"],
+  "exclude": ["../../node_modules", "../../dist"]
+}

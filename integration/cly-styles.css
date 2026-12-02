@@ -1,0 +1,23 @@
+/* Cly's scoped styles for the host website.
+   Add these to the host stylesheet (Tailwind must scan src/components/cly-tutor/).
+   They use the host's Tailwind theme tokens: line-2, paper, paper-2, ink,
+   ink-muted and indigo. Do not replace the site's global stylesheet with this file. */
+@layer components {
+  .cly-chip { @apply inline-flex max-w-full items-center justify-center gap-1.5 rounded-full border border-line-2 bg-paper px-3 py-1.5 text-left text-[13px] font-medium text-ink transition-colors hover:bg-paper-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo disabled:opacity-40; }
+  .cly-icon-button { @apply inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo disabled:opacity-35; }
+}
+.cly-math-display { display: block; max-width: 100%; overflow-x: auto; padding-block: .2rem; }
+.cly-math-inline { max-width: 100%; }
+.cly-reply { overflow-wrap: anywhere; }
+.cly-reply .katex-display { margin-block: .5em; overflow-x: auto; overflow-y: hidden; }
+
+/* Only if the host does not already load Montserrat: copy
+   public/fonts/montserrat-latin-variable.woff2 and keep this rule. */
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/montserrat-latin-variable.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}

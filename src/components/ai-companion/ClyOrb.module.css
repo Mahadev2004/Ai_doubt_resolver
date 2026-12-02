@@ -1,0 +1,211 @@
+/*
+ * Cly orb — ported from the "Animated Orb for Chatbot" design handoff.
+ *
+ * Static layer styles only. Everything that moves (transform, opacity, filter)
+ * is written per frame from ClyOrb.tsx, which is why nothing here animates.
+ *
+ * All geometry is authored against a 600px orb and expressed as a fraction of
+ * the rendered diameter D via the --d custom property, so one component serves
+ * the ~100px launcher and the ~56px in-chat indicator.
+ */
+
+.stage {
+  position: relative;
+  width: var(--d);
+  height: var(--d);
+  /* Halo reaches 250% of D and ripples 142%; nothing may clip them. */
+  overflow: visible;
+  isolation: isolate;
+}
+
+/* Every layer is centred on the same point. */
+.stage > * {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.halo {
+  /* Tighter and fainter than it was (2.5x at 0.55). At the size the orb sits
+     in the panel, a halo two and a half diameters wide reads as a smudge
+     behind the conversation rather than as light coming off the orb. */
+  width: calc(var(--d) * 1.8);
+  height: calc(var(--d) * 1.8);
+  background: radial-gradient(circle at 50% 50%, var(--halo-color) 0%, rgba(255, 255, 255, 0) 62%);
+  /* Idle resting value; the frame loop takes over on the first frame. Without
+     it the halo paints at full strength until then. */
+  opacity: 0.32;
+  will-change: transform, opacity;
+}
+
+.bloom {
+  width: calc(var(--d) * 1.25);
+  height: calc(var(--d) * 1.25);
+  background: radial-gradient(circle at 50% 50%, var(--bloom-color) 0%, rgba(255, 255, 255, 0) 52%);
+  filter: blur(var(--blur-30));
+  will-change: transform, opacity;
+}
+
+.ring {
+  width: var(--d);
+  height: var(--d);
+  border: var(--ring-stroke) solid rgba(151, 164, 255, 0.9);
+  filter: blur(var(--blur-3));
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* The orb artwork and its surface layers, clipped to the sphere. */
+.body {
+  width: var(--d);
+  height: var(--d);
+  overflow: hidden;
+  will-change: transform;
+}
+
+/* Carries the animated saturate/brightness/hue so it applies to the whole
+   sphere. The identity filter is load-bearing, not decorative: it establishes
+   the stacking context the inner layers' mix-blend-mode blends against. Without
+   it, blending escapes to the page background in the window before the first
+   animation frame lands and the orb washes out. */
+.surface {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  filter: saturate(1) brightness(1);
+  will-change: filter;
+}
+
+.art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  scale: 1.02;
+  object-fit: cover;
+}
+
+.iridescent {
+  position: absolute;
+  top: -25%;
+  left: -25%;
+  width: 150%;
+  height: 150%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(80, 54, 255, 0.55),
+    rgba(151, 164, 255, 0.1),
+    rgba(255, 255, 255, 0.6),
+    rgba(110, 114, 255, 0.35),
+    rgba(48, 29, 182, 0.5),
+    rgba(80, 54, 255, 0.55)
+  );
+  filter: blur(var(--blur-60));
+  opacity: 0.28;
+  mix-blend-mode: soft-light;
+  will-change: transform;
+}
+
+/* Counter-rotates against sweep A so highlights cross rather than reading as
+   one rotating texture. Cheapest layer to drop on weak devices. */
+.iridescentB {
+  position: absolute;
+  top: -25%;
+  left: -25%;
+  width: 150%;
+  height: 150%;
+  background: conic-gradient(
+    from 140deg,
+    rgba(219, 226, 255, 0.55),
+    rgba(60, 32, 226, 0.3),
+    rgba(255, 255, 255, 0.45),
+    rgba(48, 29, 182, 0.4),
+    rgba(219, 226, 255, 0.55)
+  );
+  filter: blur(var(--blur-70));
+  opacity: 0.22;
+  mix-blend-mode: screen;
+  will-change: transform;
+}
+
+.blob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  will-change: transform, opacity;
+}
+
+.blobA {
+  width: 78%;
+  height: 78%;
+  background: radial-gradient(circle at 50% 50%, rgba(110, 114, 255, 0.85) 0%, rgba(255, 255, 255, 0) 70%);
+  filter: blur(var(--blur-42));
+  opacity: 0.5;
+  mix-blend-mode: soft-light;
+}
+
+.blobB {
+  width: 56%;
+  height: 56%;
+  background: radial-gradient(circle at 50% 50%, rgba(219, 226, 255, 0.95) 0%, rgba(255, 255, 255, 0) 70%);
+  filter: blur(var(--blur-34));
+  opacity: 0.55;
+  mix-blend-mode: screen;
+}
+
+.blobC {
+  width: 66%;
+  height: 66%;
+  background: radial-gradient(circle at 50% 50%, rgba(48, 29, 182, 0.9) 0%, rgba(255, 255, 255, 0) 70%);
+  filter: blur(var(--blur-46));
+  opacity: 0.32;
+  mix-blend-mode: multiply;
+}
+
+.specular {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26%;
+  height: 19%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0) 65%);
+  filter: blur(var(--blur-10));
+  mix-blend-mode: screen;
+  will-change: transform, opacity;
+}
+
+.rim {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 calc(var(--d) * 0.1) calc(var(--d) * 0.03) rgba(44, 32, 143, 0.16),
+    inset 0 calc(var(--d) * -0.037) calc(var(--d) * 0.077) calc(var(--d) * -0.02) rgba(255, 255, 255, 0.55),
+    inset calc(var(--d) * 0.023) calc(var(--d) * 0.017) calc(var(--d) * 0.1) calc(var(--d) * -0.033) rgba(255, 255, 255, 0.5);
+}
+
+/* The "Need help?" invitation. Positioned by the frame loop so it shares the
+   orb's drift and expand. */
+.label {
+  width: var(--d);
+  height: var(--d);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-sans), 'Montserrat', sans-serif;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: #ffffff;
+  /* Doing real work: the surface brightens on shimmer under the type. */
+  text-shadow:
+    0 2px 22px rgba(44, 32, 143, 0.55),
+    0 0 60px rgba(60, 32, 226, 0.45);
+  opacity: 0;
+  will-change: transform, opacity;
+}

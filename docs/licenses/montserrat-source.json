@@ -1,0 +1,10 @@
+{
+  "family": "Montserrat",
+  "source": "https://fonts.gstatic.com/s/montserrat/v31/JTUSjIg1_i6t8kCHKm459Wlhyw.woff2",
+  "stylesheet": "https://fonts.googleapis.com/css2?family=Montserrat:wght@100..900&display=swap",
+  "license_source": "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/OFL.txt",
+  "file": "public/fonts/montserrat-latin-variable.woff2",
+  "sha256": "06b16db7a969135d48d38c49183be7fb88d4452e2a3011957c7851941f4e4879",
+  "fetched": "2026-12-01",
+  "weight": "100 900"
+}
