@@ -2,12 +2,11 @@ import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TEACHING_STYLES, normalizeTeachingStyle } from './teaching-style.mjs'
+import { normalizeTeachingStyle } from './teaching-style.mjs'
+import { DEFAULT_VOICE, VOICES } from './public-config.mjs'
+export { VERSION, DEFAULT_VOICE, VOICES, publicConfig } from './public-config.mjs'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export const VERSION = '1.16.1'
-export const DEFAULT_VOICE = 'Achernar'
-export const VOICES = Object.freeze([DEFAULT_VOICE, 'Charon', 'Kore'])
 
 export function loadLocalEnv(root = ROOT) {
   try {
@@ -76,6 +75,3 @@ export function loadConfig(env = process.env, root = ROOT) {
   })
 }
 
-export function publicConfig(config) {
-  return { ok: true, version: VERSION, mode: config.mode, provider: config.provider, keyConfigured: Boolean(config.apiKey), textModel: config.textModel, liveModel: config.liveModel, voices: VOICES, voiceName: config.voiceName, teachingStyle: config.teachingStyle ?? 'moderate', teachingStyles: TEACHING_STYLES }
-}
