@@ -1,4 +1,11 @@
-# Connect Cly tutor 1.15.0 to Clymber
+# Connect Cly tutor 1.16.1 to Clymber
+
+## 1.16.1 integration update
+
+- Deploy the Node service with `data/reviewed-visuals.json`; the reviewed diagram lookup matches exact question wording (independent of site IDs). Signed explain-mode questions can supply their own validated reviewed visuals. See [reviewed visuals](../docs/REVIEWED_VISUALS.md). Do not expose the data or reference solutions to the browser.
+- Copy the updated audio and companion components together. The board session keeps validated saved visuals, automatic focus and reviewed state changes in one place. Visual revalidation preserves focus, hidden targets and Venn region indices.
+- `CLY_VOICE_IDLE_SECONDS` defaults to 90 seconds of quiet, with a notice before closure; set 0 to disable. This is separate from package allowances and signed-session expiry. The global duration cap remains optional (`CLY_VOICE_MAX_SECONDS=0`). Audio bursts are dropped and only sustained flooding ends the session. Usage diagnostics stay server-side.
+- The production Node service, website bridge and SQLite storage remain in place. The Cloudflare preview and standalone test infrastructure are not ported. Run the expanded regression suite and staging acceptance tests before production deployment.
 
 ## 1.15.0 integration update
 

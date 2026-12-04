@@ -647,12 +647,60 @@ test('oversized provider audio and malformed frames end safely', async () => {
   }
 });
 
-test('input rate is bounded and cannot flood upstream with prerecorded fast audio', async () => {
+test('a quiet voice session gets a notice, then ends as idle', async () => {
+  const f = fixture({ idleMs: 60 }); await ready(f);
+  await delay(55);
+  assert.ok(f.client.sent.some((e) => e.type === 'notice' && e.code === 'VOICE_IDLE'));
+  assert.equal(f.done, 0);
+  await delay(40); await f.session.close();
+  assert.ok(f.client.sent.some((e) => e.type === 'closed' && e.reason === 'idle'));
+});
+
+test('learner speech keeps a voice session open; silent audio frames do not', async () => {
+  const f = fixture({ idleMs: 80 }); await ready(f);
+  const silence = Buffer.alloc(640).toString('base64');
+  for (let i = 0; i < 4; i += 1) {
+    await delay(30);
+    f.client.receive({ type: 'audio', data: silence, sampleRate: 16000 });
+    f.upstream.receive({ serverContent: { inputTranscription: { text: 'haan ' } } });
+  }
+  await tick();
+  assert.equal(f.client.sent.some((e) => e.type === 'closed'), false);
+  for (let i = 0; i < 4; i += 1) { await delay(30); f.client.receive({ type: 'audio', data: silence, sampleRate: 16000 }); }
+  await tick(); await f.session.close();
+  assert.ok(f.client.sent.some((e) => e.type === 'closed' && e.reason === 'idle'));
+});
+
+test('a short audio burst is dropped without ending the session', async () => {
   const f = fixture(); await ready(f);
   const chunk = Buffer.alloc(16000).toString('base64');
   for (let i = 0; i < 6; i += 1) f.client.receive({ type: 'audio', data: chunk, sampleRate: 16000 });
-  await f.session.close();
+  await tick();
   assert.ok(f.upstream.sent.filter((e) => e.realtimeInput).length <= 4);
+  assert.equal(f.client.sent.some((e) => e.code === 'LIVE_INPUT_TOO_FAST'), false);
+  assert.equal(f.done, 0);
+  f.client.receive({ type: 'stop_reply' });
+  await f.session.close();
+});
+
+test('sustained fast audio cannot flood upstream and ends the session', async () => {
+  const f = fixture(); await ready(f);
+  const chunk = Buffer.alloc(16000).toString('base64');
+  for (let i = 0; i < 24; i += 1) f.client.receive({ type: 'audio', data: chunk, sampleRate: 16000 });
+  await tick(); await f.session.close();
+  assert.ok(f.upstream.sent.filter((e) => e.realtimeInput).length <= 4);
+  assert.ok(f.client.sent.some((e) => e.code === 'LIVE_INPUT_TOO_FAST'));
+});
+
+test('a packet burst above the rate is dropped; only a flood ends the session', async () => {
+  const f = fixture(); await ready(f);
+  const tiny = Buffer.alloc(32).toString('base64');
+  for (let i = 0; i < 300; i += 1) f.client.receive({ type: 'audio', data: tiny, sampleRate: 16000 });
+  await tick();
+  assert.ok(f.upstream.sent.filter((e) => e.realtimeInput).length <= 200);
+  assert.equal(f.client.sent.some((e) => e.code === 'LIVE_INPUT_TOO_FAST'), false);
+  for (let i = 0; i < 800; i += 1) f.client.receive({ type: 'audio', data: tiny, sampleRate: 16000 });
+  await tick(); await f.session.close();
   assert.ok(f.client.sent.some((e) => e.code === 'LIVE_INPUT_TOO_FAST'));
 });
 

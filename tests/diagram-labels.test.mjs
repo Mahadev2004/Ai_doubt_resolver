@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chordDiagramFallback, reconcileGeometryVisual, visualTargetIds } from '../server/visuals.mjs'
+import { visualTargetIds } from '../server/visuals.mjs'
+import { reconcileReviewed as reconcileGeometryVisual, reviewedDiagram as chordDiagramFallback } from '../server/reviewed-visuals.mjs'
 import { diagramLabelText, vertexLabel } from '../src/components/ai-companion/diagram-labels.ts'
 const q={stem:"In a circle with center C and radius \\(6\\sqrt{2}\\) cm, PQ and SR are two parallel chords separated by one of the diameters. If \\(\\angle PQC=45^{\\circ}\\), and the ratio of the perpendicular distance of PQ and SR from C is 3:2, then the area, in sq. cm, of the quadrilateral PQRS is",referenceStatus:'reviewed'}
 test('reviewed circle contains actual circle, all vertices, values and angles',()=>{

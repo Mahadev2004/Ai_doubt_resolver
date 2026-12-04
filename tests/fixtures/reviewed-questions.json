@@ -1,0 +1,41 @@
+[
+  {
+    "id": "cat2025-slot1-q35",
+    "display_number": 35,
+    "topic": "Circular seating and movements",
+    "stem": "What is the number of the chair initially occupied by Bashir?",
+    "context": "A round table has seven chairs around it. The chairs are numbered 1 through 7 in a clockwise direction. Four friends, Aslam, Bashir, Chhavi, and Davies, sit on four of the chairs. In the starting position, Aslam and Chhavi are sitting next to each other, while for Bashir as well as Davies, there are empty chairs on either side of the chairs that are sitting on. The friends take turns moving either clockwise or counter clockwise from their chair. The friend who has to move in a turn occupies the first empty chair in whichever direction (s)he chooses to move. Aslam moves first (Turn 1), followed by Bashir, Chhavi, and Davies (Turns 2, 3, and 4, respectively). Then Aslam moves again followed by Bashir, and Chhavi (Turns 5, 6, and 7, respectively). The following information is known.\n\n1. The four friends occupy adjacent chairs only at the end of Turn 2 and Turn\n\n6. 2. Davies occupies Chair 2 after Turn 1 and Chair 4 after Turn 5, and Chhavi occupies Chair 7 after Turn 2",
+    "reference_status": "reviewed"
+  },
+  {
+    "id": "cat2025-slot1-q36",
+    "display_number": 36,
+    "topic": "Circular seating and movements",
+    "stem": "Who sits on the chair numbered 4 at the end of Turn 3?",
+    "context": "A round table has seven chairs around it. The chairs are numbered 1 through 7 in a clockwise direction. Four friends, Aslam, Bashir, Chhavi, and Davies, sit on four of the chairs. In the starting position, Aslam and Chhavi are sitting next to each other, while for Bashir as well as Davies, there are empty chairs on either side of the chairs that are sitting on. The friends take turns moving either clockwise or counter clockwise from their chair. The friend who has to move in a turn occupies the first empty chair in whichever direction (s)he chooses to move. Aslam moves first (Turn 1), followed by Bashir, Chhavi, and Davies (Turns 2, 3, and 4, respectively). Then Aslam moves again followed by Bashir, and Chhavi (Turns 5, 6, and 7, respectively). The following information is known.\n\n1. The four friends occupy adjacent chairs only at the end of Turn 2 and Turn\n\n6. 2. Davies occupies Chair 2 after Turn 1 and Chair 4 after Turn 5, and Chhavi occupies Chair 7 after Turn 2",
+    "reference_status": "reviewed"
+  },
+  {
+    "id": "cat2025-slot1-q37",
+    "display_number": 37,
+    "topic": "Circular seating and movements",
+    "stem": "Which of the chairs are occupied at the end of Turn 6?",
+    "context": "A round table has seven chairs around it. The chairs are numbered 1 through 7 in a clockwise direction. Four friends, Aslam, Bashir, Chhavi, and Davies, sit on four of the chairs. In the starting position, Aslam and Chhavi are sitting next to each other, while for Bashir as well as Davies, there are empty chairs on either side of the chairs that are sitting on. The friends take turns moving either clockwise or counter clockwise from their chair. The friend who has to move in a turn occupies the first empty chair in whichever direction (s)he chooses to move. Aslam moves first (Turn 1), followed by Bashir, Chhavi, and Davies (Turns 2, 3, and 4, respectively). Then Aslam moves again followed by Bashir, and Chhavi (Turns 5, 6, and 7, respectively). The following information is known.\n\n1. The four friends occupy adjacent chairs only at the end of Turn 2 and Turn\n\n6. 2. Davies occupies Chair 2 after Turn 1 and Chair 4 after Turn 5, and Chhavi occupies Chair 7 after Turn 2",
+    "reference_status": "reviewed"
+  },
+  {
+    "id": "cat2025-slot1-q38",
+    "display_number": 38,
+    "topic": "Circular seating and movements",
+    "stem": "Which of the following BEST describes the friends sitting on chairs adjacent to the one occupied by Bashir at the end of Turn 7?",
+    "context": "A round table has seven chairs around it. The chairs are numbered 1 through 7 in a clockwise direction. Four friends, Aslam, Bashir, Chhavi, and Davies, sit on four of the chairs. In the starting position, Aslam and Chhavi are sitting next to each other, while for Bashir as well as Davies, there are empty chairs on either side of the chairs that are sitting on. The friends take turns moving either clockwise or counter clockwise from their chair. The friend who has to move in a turn occupies the first empty chair in whichever direction (s)he chooses to move. Aslam moves first (Turn 1), followed by Bashir, Chhavi, and Davies (Turns 2, 3, and 4, respectively). Then Aslam moves again followed by Bashir, and Chhavi (Turns 5, 6, and 7, respectively). The following information is known.\n\n1. The four friends occupy adjacent chairs only at the end of Turn 2 and Turn\n\n6. 2. Davies occupies Chair 2 after Turn 1 and Chair 4 after Turn 5, and Chhavi occupies Chair 7 after Turn 2",
+    "reference_status": "reviewed"
+  },
+  {
+    "id": "cat2025-slot1-q49",
+    "display_number": 49,
+    "topic": "Parallel chords and trapezium area",
+    "stem": "In a circle with center C and radius \\(6\\sqrt{2}\\) cm, PQ and SR are two parallel chords separated by one of the diameters. If \\(\\angle PQC=45^{\\circ}\\), and the ratio of the perpendicular distance of PQ and SR from C is 3:2, then the area, in sq. cm, of the quadrilateral PQRS is",
+    "reference_status": "reviewed"
+  }
+]

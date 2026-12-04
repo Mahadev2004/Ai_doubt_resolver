@@ -1,0 +1,80 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createBoardSession } from '../server/board-session.mjs'
+import { visualFence } from '../server/visuals.mjs'
+
+const bank = JSON.parse(readFileSync(new URL('./fixtures/reviewed-questions.json', import.meta.url)))
+const q37 = (Array.isArray(bank) ? bank : bank.questions).find(q => q.display_number === 37)
+const geometry = { type: 'geometry', points: [{ id: 'A', x: 0, y: 0 }, { id: 'B', x: 4, y: 0 }, { id: 'C', x: 0, y: 3 }], segments: [{ from: 'A', to: 'B', label: '4' }, { from: 'B', to: 'C', label: '5' }, { from: 'A', to: 'C', label: '3' }] }
+const session = (options = {}) => { const sent = []; return { sent, board: createBoardSession({ send: e => sent.push(e), ...options }) } }
+
+test('the board starts with the last visual in the saved conversation', () => {
+  const { board } = session({ question: { id: 'q', stem: 'Triangle' }, history: ['Here:\n\n' + visualFence(geometry)] })
+  assert.equal(board.visual?.type, 'geometry')
+  assert.ok(board.parts().includes('AB'))
+})
+
+test('speech lights the named part once, as a guided cue and never as a board event', () => {
+  const { board, sent } = session({ question: { id: 'q', stem: 'Triangle' }, history: [visualFence(geometry)] })
+  board.caption('Now look at side AB, ')
+  board.caption('side AB again')
+  const cues = sent.filter(e => e.type === 'guided_cue')
+  assert.equal(cues.length, 1)
+  assert.ok(cues[0].visual.focusTargets.some(id => id.startsWith('line:')))
+  assert.equal(cues[0].captionAligned, true)
+  assert.equal(sent.some(e => e.type === 'board'), false)
+})
+
+test('nothing is lit while output is held or in hint mode', () => {
+  let held = true
+  const a = session({ question: { id: 'q', stem: 'Triangle' }, history: [visualFence(geometry)], blocked: () => held })
+  a.board.caption('side AB')
+  assert.equal(a.sent.length, 0)
+  held = false
+  a.board.caption(' and side BC')
+  assert.equal(a.sent.length, 1)
+  const b = session({ question: { id: 'q', stem: 'Triangle', mode: 'hint' }, history: [visualFence(geometry)] })
+  b.board.caption('side AB')
+  assert.equal(b.sent.length, 0)
+})
+
+test('a requested diagram shows once per turn and a spoken turn switches the reviewed state', () => {
+  const { board, sent } = session({ question: q37 })
+  const first = board.ensureRequested('diagram dikhao')
+  assert.equal(first?.type, 'arrangement')
+  assert.equal(board.ensureRequested('diagram dikhao'), null)
+  board.caption('At the end of Turn 4, ')
+  const state = sent.find(e => e.id?.startsWith('state-4-'))
+  assert.ok(state)
+  assert.equal(board.visual, state.visual)
+  board.endTurn()
+  assert.ok(board.ensureRequested('diagram again'))
+})
+
+test('point_at throws when nothing on the board matches', () => {
+  const { board } = session({ question: { id: 'q', stem: 'Triangle' }, history: [visualFence(geometry)] })
+  assert.throws(() => board.pointAt({ points: ['Z'] }, 'p1'))
+  const focus = board.pointAt({ segments: ['AB'] }, 'p2')
+  assert.ok(focus)
+})
+
+test('tolerant figures: a side naming an unknown point is dropped, not the whole figure', async () => {
+  const { normalizeVisual } = await import('../server/visuals.mjs')
+  const figure = normalizeVisual({ ...geometry, segments: [...geometry.segments, { from: 'A', to: 'D' }, { from: 'b', to: 'c', label: 'x' }], angles: [{ a: 'B', vertex: 'A', b: 'Q' }] }, {})
+  assert.equal(figure.segments.length, 4)
+  assert.deepEqual(figure.segments.at(-1), { from: 'B', to: 'C', label: 'x' })
+  assert.deepEqual(figure.angles, [])
+  assert.equal(normalizeVisual({ ...geometry, segments: [{ from: 'X', to: 'Y' }] }, {}), null)
+})
+
+test('point_at reads labels loosely only when nothing matches exactly', async () => {
+  const { normalizePointAt } = await import('../server/board.mjs')
+  const equation = { type: 'equation', terms: [{ label: '2x + 4' }, { label: '= x + 2', active: true }, { label: '\\frac{a}{b}' }] }
+  assert.deepEqual(normalizePointAt({ labels: ['x+2'] }, equation).terms, [1])
+  assert.deepEqual(normalizePointAt({ labels: ['2x + 4'] }, equation).terms, [0])
+  assert.deepEqual(normalizePointAt({ labels: ['ab'] }, equation).terms, [2])
+  assert.throws(() => normalizePointAt({ labels: ['x'] }, equation), /nothing_matched/)
+  const bars = { type: 'bar_chart', bars: [{ label: 'Sales 2023', value: 3 }, { label: 'Sales 2024', value: 4 }] }
+  assert.deepEqual(normalizePointAt({ labels: ['2024'] }, bars).bars, [1])
+})

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkVisual, seatingDiagramFallback, requestedDiagramFallback } from '../server/visuals.mjs'
+import { checkVisual } from '../server/visuals.mjs'
+import { reviewedDiagram as seatingDiagramFallback, requestedDiagram as requestedDiagramFallback } from '../server/reviewed-visuals.mjs'
 const q={"stem":"Who sits on the chair numbered 4 at the end of Turn 3?","context":"A round table has seven chairs around it. The chairs are numbered 1 through 7 in a clockwise direction. Four friends, Aslam, Bashir, Chhavi, and Davies, sit on four of the chairs. In the starting position, Aslam and Chhavi are sitting next to each other, while for Bashir as well as Davies, there are empty chairs on either side of the chairs that are sitting on. The friends take turns moving either clockwise or counter clockwise from their chair. The friend who has to move in a turn occupies the first empty chair in whichever direction (s)he chooses to move. Aslam moves first (Turn 1), followed by Bashir, Chhavi, and Davies (Turns 2, 3, and 4, respectively). Then Aslam moves again followed by Bashir, and Chhavi (Turns 5, 6, and 7, respectively). The following information is known.\n\n1. The four friends occupy adjacent chairs only at the end of Turn 2 and Turn\n\n6. 2. Davies occupies Chair 2 after Turn 1 and Chair 4 after Turn 5, and Chhavi occupies Chair 7 after Turn 2","mode":"explain","reference_status":"reviewed"}
 test('circular fallback is mathematically correct for the reported Q36 and retains all four people',()=>{
  for(const request of ['Get me the diagram.','diagram dikhao','मुझे डायग्राम के साथ समझाओ']){
