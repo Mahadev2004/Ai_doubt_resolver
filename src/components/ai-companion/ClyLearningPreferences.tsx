@@ -8,6 +8,11 @@ const field = 'mt-1.5 w-full min-w-0 rounded-lg border border-line-2 bg-paper px
 const link = 'shrink-0 rounded-sm font-medium text-indigo underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo disabled:opacity-40'
 const approachLabel = (value: ExplanationApproach) => EXPLANATION_APPROACHES.find(item => item.id === value)?.label ?? 'Small steps'
 
+export const CLY_DEFAULT_VOICE = 'Achernar'
+export const CLY_VOICES = ['Achernar', 'Charon', 'Kore'] as const
+export function supportedVoice(value?: string) { return CLY_VOICES.find(voice => voice === value) }
+export function voiceLabel(value: string, defaultVoice = CLY_DEFAULT_VOICE) { return value === defaultVoice ? value + ' (default)' : value }
+
 export type TeachingOverrides = { language?: 'auto' | 'en' | 'hi'; teachingStyle?: TeachingStyle; voice?: string }
 export type TeachingFallbacks = { fallbackTeachingStyle?: TeachingStyle; fallbackVoice?: string }
 
@@ -16,13 +21,8 @@ export function displayedTeachingChoices(profile: LearningProfile | null, overri
   const preferences = profile?.enabled ? profile.preferences : null
   const storedStyle = preferences?.teachingStyle && preferences.teachingStyle !== 'auto' ? preferences.teachingStyle : undefined
   const style = overrides.teachingStyle ?? storedStyle ?? fallbacks.fallbackTeachingStyle ?? 'moderate'
-  const voiceFor = (choice: TeachingStyle) => TEACHING_STYLE_PRESETS.find(item => item.id === choice)?.voice ?? 'Charon'
-  const voice = overrides.voice
-    ?? (overrides.teachingStyle ? voiceFor(overrides.teachingStyle) : undefined)
-    ?? (preferences?.voice && preferences.voice !== 'auto' ? preferences.voice : undefined)
-    ?? (storedStyle ? voiceFor(storedStyle) : undefined)
-    ?? fallbacks.fallbackVoice
-    ?? voiceFor(fallbacks.fallbackTeachingStyle ?? 'moderate')
+  const voice = supportedVoice(overrides.voice) ?? supportedVoice(preferences?.voice)
+    ?? supportedVoice(fallbacks.fallbackVoice) ?? CLY_DEFAULT_VOICE
   return { language: overrides.language ?? preferences?.language ?? 'auto', teachingStyle: style, voice }
 }
 
@@ -93,8 +93,8 @@ export function ClyLearningSummary({ profile }: { profile: LearningProfile }) {
   </div>
 }
 
-export function ClyLearningPreferencesButton({ resource, scope, disabled, voiceActive, voices, onChanged }: {
-  resource: LearningResource; scope: string; disabled: boolean; voiceActive: boolean; voices: string[]; onChanged: (reset: boolean) => void
+export function ClyLearningPreferencesButton({ resource, scope, disabled, voiceActive, voices, defaultVoice, onChanged }: {
+  resource: LearningResource; scope: string; disabled: boolean; voiceActive: boolean; voices: readonly string[]; defaultVoice?: string; onChanged: (reset: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<{ enabled: boolean; preferences: LearningPreferences } | null>(null)
@@ -106,7 +106,7 @@ export function ClyLearningPreferencesButton({ resource, scope, disabled, voiceA
   useEffect(() => { setOpen(false); setDraft(null); setDraftSource(null); setConfirmReset(false); setSaved(false) }, [scope])
   useEffect(() => {
     setDraftSource(resource.profile)
-    setDraft(resource.profile ? { enabled: resource.profile.enabled, preferences: { ...resource.profile.preferences } } : null)
+    setDraft(resource.profile ? { enabled: resource.profile.enabled, preferences: { ...resource.profile.preferences, voice: supportedVoice(resource.profile.preferences.voice) ?? 'auto' } } : null)
     if (!resource.profile) setSaved(false)
     setConfirmReset(false)
   }, [resource.profile])
@@ -152,9 +152,9 @@ export function ClyLearningPreferencesButton({ resource, scope, disabled, voiceA
                 <label className="min-w-0 text-xs font-medium">Reply language<select className={field} value={draft.preferences.language} onChange={event => setPreference('language', event.target.value as LearningPreferences['language'])}><option value="auto">Match my request</option><option value="en">English</option><option value="hi">Hindi / Hinglish</option></select></label>
                 <label className="min-w-0 text-xs font-medium">Explanation pace<select className={field} value={draft.preferences.pace} onChange={event => setPreference('pace', event.target.value as LearningPreferences['pace'])}><option value="normal">Normal pace</option><option value="slow">Slower, smaller chunks</option></select></label>
                 <label className="min-w-0 text-xs font-medium">Teaching style<select className={field} value={draft.preferences.teachingStyle} onChange={event => setPreference('teachingStyle', event.target.value as LearningPreferences['teachingStyle'])}><option value="auto">Use the site's default</option>{TEACHING_STYLE_PRESETS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-                <label className="min-w-0 text-xs font-medium sm:col-span-2">Voice<select className={field} value={draft.preferences.voice} onChange={event => setPreference('voice', event.target.value)}><option value="auto">Follow teaching style / site default</option>{voices.map(name => <option key={name} value={name}>{name === 'Achernar' ? 'Achernar · soft' : name}</option>)}</select></label>
+                <label className="min-w-0 text-xs font-medium sm:col-span-2">Voice<select className={field} value={draft.preferences.voice === (supportedVoice(defaultVoice) ?? CLY_DEFAULT_VOICE) ? 'auto' : draft.preferences.voice} onChange={event => setPreference('voice', event.target.value)}><option value="auto">Default ({supportedVoice(defaultVoice) ?? CLY_DEFAULT_VOICE})</option>{voices.filter(name => supportedVoice(name) && name !== (supportedVoice(defaultVoice) ?? CLY_DEFAULT_VOICE)).map(name => <option key={name} value={name}>{name}</option>)}</select></label>
               </div>
-              <p className="text-xs leading-5 text-ink-muted">Preferences apply to the next response or new voice session. Cly does not infer a fixed learning type or mark a question understood from these choices.</p>
+              <p className="text-xs leading-5 text-ink-muted">Voice stays the same regardless of teaching style. Voice changes apply to the next voice session. Preferences apply to the next response or new voice session. Cly does not infer a fixed learning type or mark a question understood from these choices.</p>
               <button type="button" onClick={() => void save()} className="cly-chip !border-indigo !bg-indigo !text-paper">{resource.mutating ? 'Saving…' : 'Save preferences'}</button>
             </fieldset>
             {saved ? <p role="status" className="text-xs text-ink-muted">Saved for this account. Your next response or new voice session will use these settings.</p> : null}

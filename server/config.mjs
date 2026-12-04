@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TEACHING_STYLES, normalizeTeachingStyle, defaultVoiceForStyle } from './teaching-style.mjs'
+import { TEACHING_STYLES, normalizeTeachingStyle } from './teaching-style.mjs'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const VERSION = '1.6.0'
-export const VOICES = Object.freeze(['Charon', 'Puck', 'Kore', 'Aoede', 'Fenrir', 'Zephyr', 'Achernar'])
+export const DEFAULT_VOICE = 'Achernar'
+export const VOICES = Object.freeze([DEFAULT_VOICE, 'Charon', 'Kore'])
 
 export function loadLocalEnv(root = ROOT) {
   try {
@@ -52,7 +53,7 @@ export function loadConfig(env = process.env, root = ROOT) {
   let teachingStyle
   try { teachingStyle = normalizeTeachingStyle(env.CLY_TEACHING_STYLE || 'moderate') }
   catch { throw new Error('CLY_TEACHING_STYLE must be strict, moderate or soft.') }
-  const voiceName = env.CLY_VOICE || defaultVoiceForStyle(teachingStyle)
+  const voiceName = env.CLY_VOICE || DEFAULT_VOICE
   if (!VOICES.includes(voiceName)) throw new Error('CLY_VOICE is not in the supported voice list.')
   const siteSecret = env.CLY_SITE_SECRET || ''
   if (mode === 'site' && (provider !== 'gemini' || siteSecret.length < 32 || !apiKey)) throw new Error('Site mode requires a Gemini key, CLY_PROVIDER=gemini and a CLY_SITE_SECRET of at least 32 characters.')

@@ -1,7 +1,7 @@
 // Only explicit teaching preferences and learner-labelled presentation feedback
 // belong here. No transcript text, personality labels or inferred mastery.
 export const LEARNING_APPROACHES = Object.freeze(['step_by_step', 'example_first', 'concept_first', 'concise']);
-export const LEARNING_VOICES = Object.freeze(['Charon', 'Puck', 'Kore', 'Aoede', 'Fenrir', 'Zephyr', 'Achernar']);
+export const LEARNING_VOICES = Object.freeze(['Achernar', 'Charon', 'Kore']);
 export const DEFAULT_LEARNING_PREFERENCES = Object.freeze({
   approach: 'auto', language: 'auto', pace: 'normal', teachingStyle: 'auto', voice: 'auto',
 });
@@ -81,8 +81,10 @@ function supportedChoice(value) {
 /** feedback is ordered newest first by the store; only 60 recent labels count. */
 export function buildLearningProfile({ enabled = true, preferences = {}, feedback = [], topic, updatedAt = null } = {}) {
   valid(typeof enabled === 'boolean', 'Invalid memory state.');
+  // Migrate retired voice choices at read time without discarding other account preferences.
+  const migrated = ['Puck', 'Aoede', 'Fenrir', 'Zephyr'].includes(preferences.voice) ? { ...preferences, voice: 'auto' } : preferences;
   const selected = { ...DEFAULT_LEARNING_PREFERENCES,
-    ...(Object.keys(preferences).length ? validateLearningPreferencesPatch({ preferences }).preferences : {}) };
+    ...(Object.keys(migrated).length ? validateLearningPreferencesPatch({ preferences: migrated }).preferences : {}) };
   valid(Array.isArray(feedback), 'Invalid learning feedback.');
   valid(topic === undefined || (typeof topic === 'string' && topic.length > 0 && topic.length <= 200), 'Invalid learning topic.');
   const recent = feedback.slice(0, LEARNING_FEEDBACK_LIMIT);
