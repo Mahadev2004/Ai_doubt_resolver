@@ -1,4 +1,5 @@
-import { decodePcm16, encodePcm16, MAX_INPUT_BACKLOG, nextPlaybackTime, voiceSocketUrl } from './pcm'
+import { GuidedTimeline } from './guided-timeline'
+import { decodePcm16, encodePcm16, MAX_INPUT_BACKLOG, MAX_SKIPPED_CHUNKS, nextPlaybackTime, voiceSocketUrl } from './pcm'
 
 export type VoiceState = 'idle' | 'starting' | 'listening' | 'thinking' | 'speaking' | 'ending'
 export type VoiceEvent = { type: string; [key: string]: unknown }
@@ -14,7 +15,7 @@ type Runtime = {
   /** Calls back when the page is hidden (tab switched, window minimised, screen locked); returns an unsubscribe. */
   onHidden: (callback: () => void) => () => void
 }
-type Resources = { stream: MediaStream | null; input: AudioContext | null; output: AudioContext | null; source: MediaStreamAudioSourceNode | null; worklet: AudioWorkletNode | null; micMeter: AnalyserNode | null; replyMeter: AnalyserNode | null; socket: WebSocket | null; sources: Set<AudioBufferSourceNode>; nextPlayAt: number; frame: number; ready: boolean; timeout: ReturnType<typeof setTimeout> | null; unwatch: (() => void) | null }
+type Resources = { stream: MediaStream | null; input: AudioContext | null; output: AudioContext | null; source: MediaStreamAudioSourceNode | null; worklet: AudioWorkletNode | null; micMeter: AnalyserNode | null; replyMeter: AnalyserNode | null; socket: WebSocket | null; sources: Set<AudioBufferSourceNode>; nextPlayAt: number; frame: number; ready: boolean; timeout: ReturnType<typeof setTimeout> | null; unwatch: (() => void) | null; skipped: number }
 const runtime: Runtime = {
   getMedia: () => navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }),
   context: rate => new AudioContext(rate ? { sampleRate: rate } : undefined),
@@ -36,12 +37,20 @@ export class ClyVoiceSession {
   live: Resources | null = null
   generation = 0
   ending = false
+  guided = new GuidedTimeline(event => this.callbacks.onEvent(event))
+  private pauseTimer: ReturnType<typeof setTimeout> | null = null
+  paused = false
+  private providerFinished = false
+  private replyHeld = false
   constructor(callbacks: VoiceCallbacks, dependencies: Partial<Runtime> = {}) { this.callbacks = callbacks; this.runtime = { ...runtime, ...dependencies } }
 
   async start(getTicket: () => Promise<{ wsPath: string }>): Promise<void> {
     if (this.live || this.ending) return
+    this.guided.reset()
+    this.providerFinished=false
+    this.replyHeld=false
     const generation = ++this.generation
-    const live: Resources = { stream: null, input: null, output: null, source: null, worklet: null, micMeter: null, replyMeter: null, socket: null, sources: new Set(), nextPlayAt: 0, frame: 0, ready: false, timeout: null, unwatch: null }
+    const live: Resources = { stream: null, input: null, output: null, source: null, worklet: null, micMeter: null, replyMeter: null, socket: null, sources: new Set(), nextPlayAt: 0, frame: 0, ready: false, timeout: null, unwatch: null, skipped: 0 }
     this.live = live
     // Leaving the tab ends voice, so Cly never keeps listening and answering in the background.
     live.unwatch = this.runtime.onHidden(() => { if (this.live === live) this.stop() })
@@ -59,6 +68,20 @@ export class ClyVoiceSession {
       await live.input.audioWorklet.addModule('/audio/pcm16-worklet.js')
       if (!current()) return
       live.worklet = this.runtime.worklet(live.input)
+      // Listen from the start: a port without a handler queues every chunk, and the backlog of
+      // audio recorded while connecting would then flood the socket the moment voice is ready.
+      live.worklet.port.onmessage = event => {
+        const socket = live.socket
+        if (!current() || !live.ready || !socket || socket.readyState !== 1) return
+        if (socket.bufferedAmount > MAX_INPUT_BACKLOG) {
+          // A slow upload skips a little audio instead of ending voice; stop only if it stays stuck.
+          if (++live.skipped > MAX_SKIPPED_CHUNKS) this.fail('The connection is falling behind. Voice stopped; please reconnect.')
+          return
+        }
+        live.skipped = 0
+        try { socket.send(JSON.stringify({ type: 'audio', data: encodePcm16(event.data as ArrayBuffer), sampleRate: 16000 })) }
+        catch { this.fail('The microphone connection stopped. Please reconnect.') }
+      }
       live.source = live.input.createMediaStreamSource(stream)
       live.source.connect(live.worklet)
       live.worklet.connect(live.input.destination)
@@ -88,23 +111,38 @@ export class ClyVoiceSession {
           live.ready = true
           if (live.timeout) clearTimeout(live.timeout)
           this.callbacks.onState('listening')
-          if (live.worklet) live.worklet.port.onmessage = event => {
-            if (!current() || socket.readyState !== 1 || !live.ready) return
-            if (socket.bufferedAmount > MAX_INPUT_BACKLOG) { this.fail('The connection is falling behind. Voice stopped; please reconnect.'); return }
-            try { socket.send(JSON.stringify({ type: 'audio', data: encodePcm16(event.data as ArrayBuffer), sampleRate: 16000 })) }
-            catch { this.fail('The microphone connection stopped. Please reconnect.') }
-          }
           this.meter(live, current)
+        } else if(message.type==='reply_stopped') {
+          this.replyHeld=true;this.stopReply(live)
+        } else if(message.type==='reply_resumed') {
+          this.replyHeld=false
+        } else if (message.type === 'guided_cue') {
+          if(this.replyHeld)return
+          this.guided.enqueue(message, live.output?.currentTime ?? 0, live.nextPlayAt)
+          return
         } else if (message.type === 'audio') {
+          if(this.replyHeld)return
+          this.providerFinished=false
           try { this.play(live, message, current) }
           catch { this.fail('Cly could not play that audio safely. Please reconnect.'); return }
         } else if (message.type === 'interrupted') {
-          this.clearPlayback(live)
-          this.callbacks.onState('listening')
-        } else if (message.type === 'transcript' && message.role === 'USER' && !live.sources.size) {
-          this.callbacks.onState('thinking')
-        } else if (message.type === 'turn_complete' && !live.sources.size) {
-          this.callbacks.onState('listening')
+          this.stopReply(live)
+        } else if (message.type === 'transcript' && message.role === 'USER') {
+          // Native VAD may not interrupt an already-completed provider turn,
+          // even though its audio is still playing locally. Only fresh speech
+          // captions (not a final persistence echo) can cancel that queue.
+          if (this.providerFinished && live.sources.size && message.final !== true &&
+              typeof message.text === 'string' && message.text.trim()) {
+            this.stopReply(live)
+            this.callbacks.onEvent({type:'interrupted', local:true})
+          }
+          if (!live.sources.size&&!this.replyHeld) this.callbacks.onState('thinking')
+        } else if (message.type === 'math_cancelled' && Array.isArray(message.ids)) {
+          this.guided.cancel(message.ids.filter((id):id is string=>typeof id==='string'),live.output?.currentTime??0)
+        } else if (message.type === 'turn_complete') {
+          this.providerFinished=true
+          this.guided.complete(live.nextPlayAt)
+          if (!live.sources.size) this.callbacks.onState('listening')
         } else if (message.type === 'notice' && message.code === 'CONVERSATION_BOUNDARY') {
           // Authored tutor guidance for a rejected typed message; capture and
           // the session remain available for a genuine follow-up.
@@ -122,6 +160,48 @@ export class ClyVoiceSession {
       const name = error instanceof Error ? error.name : ''
       this.fail(name === 'ClyApiError' && error instanceof Error ? error.message : name === 'NotAllowedError' ? 'Microphone permission was blocked. Allow it in your browser, then try again.' : name === 'NotFoundError' ? 'No microphone was found. Connect one, then try again.' : 'Voice could not start. Check the microphone, server and Gemini key, then try again.')
     }
+  }
+
+  stopCurrentReply(){
+    const live=this.live
+    if(!live?.ready||live.socket?.readyState!==1)return
+    this.replyHeld=true;this.stopReply(live)
+    try{live.socket.send(JSON.stringify({type:'stop_reply'}))}catch{this.fail('The voice connection stopped. Please reconnect.')}
+  }
+
+  // Match the older resolver's immediate playback stop; the visual board is
+  // notified as well, but neither the socket nor microphone is closed.
+  private stopReply(live: Resources) {
+    this.guided.interrupt(live.output?.currentTime ?? 0)
+    this.resumePlayback()
+    this.clearPlayback(live)
+    this.callbacks.onState('listening')
+  }
+
+  pausePlayback() {
+    const live = this.live
+    if (!live?.output || !live.sources.size || this.paused) return
+    this.paused = true
+    this.callbacks.onEvent({ type:'guided_pause', paused:true })
+    void live.output.suspend().catch(() => this.resumePlayback())
+    // A bounded pause avoids breaking the existing 30-second audio queue limit.
+    this.pauseTimer = setTimeout(() => this.resumePlayback(), 10000)
+  }
+
+  resumePlayback() {
+    if (this.pauseTimer) clearTimeout(this.pauseTimer)
+    this.pauseTimer = null
+    if (!this.paused) return
+    this.paused = false
+    void this.live?.output?.resume().catch(() => undefined)
+    this.callbacks.onEvent({type:'guided_pause',paused:false})
+  }
+
+  reportActivity(activeSeconds: number) {
+    const live = this.live
+    if (!live?.ready || live.socket?.readyState !== 1 || !Number.isSafeInteger(activeSeconds) || activeSeconds < 0 || activeSeconds > 21600) return
+    // Best-effort presentation metadata, never stop voice if it cannot be delivered.
+    try { live.socket.send(JSON.stringify({ type: 'question_activity', activeSeconds })) } catch {}
   }
 
   sendText(text: string): boolean {
@@ -142,6 +222,8 @@ export class ClyVoiceSession {
   stop(notify = true) {
     const live = this.live
     if (!live) return
+    this.resumePlayback()
+    this.guided.interrupt(live.output?.currentTime ?? 0, true)
     const stoppedGeneration = ++this.generation
     this.live = null
     live.unwatch?.()
@@ -183,11 +265,14 @@ export class ClyVoiceSession {
     const { samples, sampleRate } = decodePcm16(message.data, message.sampleRate)
     const buffer = live.output.createBuffer(1, samples.length, sampleRate)
     buffer.copyToChannel(samples, 0)
+    if (this.paused && live.nextPlayAt - live.output.currentTime + buffer.duration > 24) this.resumePlayback()
     const when = nextPlaybackTime(live.output.currentTime, live.nextPlayAt, buffer.duration)
+    this.guided.tick(live.output.currentTime)
+    this.guided.audio(buffer, when)
     const source = live.output.createBufferSource()
     source.buffer = buffer; source.connect(live.replyMeter)
     live.sources.add(source)
-    source.onended = () => { live.sources.delete(source); try { source.disconnect() } catch { /* stopped */ } if (current() && !live.sources.size) this.callbacks.onState('listening') }
+    source.onended = () => { live.sources.delete(source); try { source.disconnect() } catch { /* stopped */ } if (current() && !live.sources.size) { this.guided.tick(live.output?.currentTime ?? live.nextPlayAt); this.callbacks.onState('listening') } }
     source.start(when)
     live.nextPlayAt = when + buffer.duration
     this.callbacks.onState('speaking')
@@ -197,6 +282,7 @@ export class ClyVoiceSession {
     const samples = new Uint8Array(512)
     const frame = () => {
       if (!current()) return
+      this.guided.tick(live.output?.currentTime ?? 0)
       const node = live.sources.size ? live.replyMeter : live.micMeter
       if (node) {
         node.getByteTimeDomainData(samples)

@@ -1,6 +1,8 @@
 import type { MathSnippet } from '../lib/math-types'
 
 export const MAX_INPUT_BACKLOG = 96 * 1024
+/** Microphone chunks (100 ms each) skipped in a row while the upload is backed up before voice stops. */
+export const MAX_SKIPPED_CHUNKS = 50
 export const MAX_AUDIO_AHEAD_SECONDS = 30
 
 export function encodePcm16(buffer: ArrayBuffer): string {

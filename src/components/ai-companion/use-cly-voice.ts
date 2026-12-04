@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ClyVoiceSession, type VoiceEvent, type VoiceState } from '@/audio/voice-session'
 import { updateTranscript, updateMathTranscript, cancelPendingMath, type Transcript } from '@/audio/pcm'
 import { api, type Progress, type TeachingStyle } from '@/lib/cly-api'
+import type { GuidedStep } from '@/audio/guided-timeline'
 import { readMathSnippets } from '@/lib/math-types'
 
 export function useClyVoice({ conversationId, conversationBase = '/conversations', onEnded, onProgress }: { conversationId: string | null; conversationBase?: '/conversations' | '/dashboard/conversations'; onEnded: () => void; onProgress: (progress: Progress) => void }) {
   const [state, setState] = useState<VoiceState>('idle')
   const [turns, setTurns] = useState<Transcript[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [guided, setGuided] = useState<{ steps: GuidedStep[]; index:number; paused:boolean; finished:boolean }>({steps:[],index:-1,paused:false,finished:false})
   const levelRef = useRef(0)
   const controller = useRef<ClyVoiceSession | null>(null)
   const callbacks = useRef({ onEnded, onProgress })
@@ -15,7 +17,7 @@ export function useClyVoice({ conversationId, conversationBase = '/conversations
   const lifetime = useRef(0)
   useEffect(() => {
     const generation = ++lifetime.current
-    setState('idle'); setTurns([]); setError(null)
+    setState('idle'); setTurns([]); setError(null); setGuided({steps:[],index:-1,paused:false,finished:false})
     const valid = () => lifetime.current === generation
     const session = new ClyVoiceSession({
       level: levelRef,
@@ -24,7 +26,11 @@ export function useClyVoice({ conversationId, conversationBase = '/conversations
       onEnd: () => { if (valid()) callbacks.current.onEnded() },
       onEvent: (event: VoiceEvent) => {
         if (!valid()) return
-        if (event.type === 'transcript' && (event.role === 'USER' || event.role === 'ASSISTANT') && typeof event.text === 'string') {
+        if (event.type === 'guided_reset') setGuided({steps:[],index:-1,paused:false,finished:false})
+        else if (event.type === 'guided_active' && typeof event.index === 'number') setGuided(current=>({...current,steps:session.guided.steps.slice(0,(event.index as number)+1),index:event.index as number,finished:false}))
+        else if (event.type === 'guided_finished') setGuided(current=>({...current,steps:session.guided.steps.slice(0,session.guided.active+1),finished:true}))
+        else if (event.type === 'guided_pause') setGuided(current=>({...current,paused:event.paused===true}))
+        else if (event.type === 'transcript' && (event.role === 'USER' || event.role === 'ASSISTANT') && typeof event.text === 'string') {
           const role = event.role
           const math = role === 'ASSISTANT' ? readMathSnippets(event.math) : undefined
           setTurns(current => updateTranscript(current, { role, text: event.text as string, final: event.final === true, id: typeof event.id === 'string' ? event.id : undefined, interrupted: event.interrupted === true, ...(math ? { math } : {}) }))
@@ -42,10 +48,10 @@ export function useClyVoice({ conversationId, conversationBase = '/conversations
     controller.current = session
     return () => { ++lifetime.current; session.stop(false); if (controller.current === session) controller.current = null }
   }, [conversationId, conversationBase])
-  const start = useCallback((voice?: string, language?: string, teachingStyle?: TeachingStyle, fallbacks?: { fallbackTeachingStyle?: TeachingStyle; fallbackVoice?: string }) => {
+  const start = useCallback((voice?: string, language?: string, teachingStyle?: TeachingStyle, fallbacks?: { fallbackTeachingStyle?: TeachingStyle; fallbackVoice?: string; activeSeconds?: number }) => {
     if (!conversationId) return
     setTurns([]); setError(null)
     void controller.current?.start(() => api<{ wsPath: string }>(`${conversationBase}/${encodeURIComponent(conversationId)}/voice-ticket`, { method: 'POST', body: { voice, language, teachingStyle, ...fallbacks } }))
   }, [conversationId, conversationBase])
-  return { state, turns, error, levelRef, start, end: () => controller.current?.stop(), sendText: (text: string) => { setError(null); return controller.current?.sendText(text) ?? false }, clearTurns: () => setTurns([]), clearError: () => setError(null) }
+  return { state, turns, error, levelRef, start, guided, stopReply:()=>controller.current?.stopCurrentReply(), pausePlayback:()=>controller.current?.pausePlayback(), resumePlayback:()=>controller.current?.resumePlayback(), end: () => controller.current?.stop(), sendText: (text: string) => { setError(null); return controller.current?.sendText(text) ?? false }, reportActivity: (seconds: number) => controller.current?.reportActivity(seconds), clearTurns: () => { setTurns([]); controller.current?.guided.reset() }, clearError: () => setError(null) }
 }

@@ -1,0 +1,53 @@
+'use client'
+import { useEffect, useRef, useState } from 'react'
+import type { GuidedStep } from '@/audio/guided-timeline'
+import { ClyVisual, type ClyVisualSpec } from './ClyVisual'
+import { ClyMathText } from './ClyMathText'
+import { readMathSnippets } from '@/lib/math-types'
+
+export function ClyGuidedStage({steps,index,voiceActive,paused,finished,pause,resume,onAsk,onPinnedChange}:{steps:GuidedStep[];index:number;voiceActive:boolean;paused:boolean;finished:boolean;pause:()=>void;resume:()=>void;onAsk:(label:string)=>void;onPinnedChange:(pinned:boolean)=>void}){
+  const [pinned,setPinned]=useState(true)
+  const [expanded,setExpanded]=useState(false)
+  const [review,setReview]=useState<number|null>(null)
+  const [replaying,setReplaying]=useState(false)
+  const replayContext=useRef<AudioContext|null>(null)
+  const replayGeneration=useRef(0)
+  const frame=useRef(0)
+  const firstId=steps[0]?.id
+  const stopReplay=()=>{++replayGeneration.current;cancelAnimationFrame(frame.current);void replayContext.current?.close().catch(()=>undefined);replayContext.current=null;setReplaying(false)}
+  useEffect(()=>{setReview(null);setPinned(true);onPinnedChange(true);setExpanded(false);stopReplay();return()=>{++replayGeneration.current;cancelAnimationFrame(frame.current);void replayContext.current?.close().catch(()=>undefined);replayContext.current=null}},[firstId])
+  useEffect(()=>{if(voiceActive){setReview(null);stopReplay()}},[voiceActive])
+  const current=Math.max(0,Math.min(steps.length-1,review??index))
+  const selected=steps[current]
+  const figure=steps.slice(0,current+1).reverse().find(s=>s.visual)?.visual as ClyVisualSpec|undefined
+  const equation=readMathSnippets(selected?.equation?[selected.equation]:[])?.[0]
+  const canReplay=!voiceActive&&steps.some(s=>s.buffers.length)
+  async function replay(all:boolean){
+    if(!canReplay)return
+    stopReplay()
+    const generation=++replayGeneration.current
+    try{
+      const context=new AudioContext({sampleRate:24000});replayContext.current=context
+      await context.resume();if(generation!==replayGeneration.current){void context.close();return}
+      let when=context.currentTime+.05
+      const marks:{at:number;index:number}[]=[]
+      for(const i of all?steps.map((_,i)=>i):[current]){
+        const step=steps[i];if(!step?.buffers.length)continue
+        marks.push({at:when,index:i})
+        for(const buffer of step.buffers){const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);source.start(when);when+=buffer.duration}
+      }
+      if(!marks.length){stopReplay();return}
+      setReplaying(true)
+      const tick=()=>{if(generation!==replayGeneration.current)return;const now=context.currentTime;if(now>=when){stopReplay();return}const mark=marks.filter(m=>m.at<=now).at(-1);if(mark)setReview(mark.index);frame.current=requestAnimationFrame(tick)}
+      tick()
+    }catch{stopReplay()}
+  }
+  if(!selected)return null
+  const label=(figure && 'caption' in figure ? figure.caption : undefined)??equation?.caption??'Follow Cly’s explanation'
+  return <section aria-label="Guided visual stage" className="shrink-0 min-w-0 border-y border-line bg-paper px-3 py-2" style={{maxHeight:expanded?'66%':'44%',display:'flex',flexDirection:'column'}}>
+    <div className="flex flex-wrap items-center justify-between gap-1 text-xs"><span className="font-semibold text-ink">Teaching board</span><div className="flex gap-2"><button type="button" className="text-indigo" onClick={()=>{setPinned(!pinned);onPinnedChange(!pinned)}}>{pinned?'Unpin':'Pin'}</button>{pinned?<button type="button" className="text-indigo" onClick={()=>setExpanded(v=>!v)}>{expanded?'Shrink':'Expand'}</button>:null}</div></div>
+    {pinned?<><div className="min-h-0 overflow-auto overscroll-contain" aria-label={label}>{figure?<ClyVisual visual={figure} onAsk={onAsk}/>:null}</div>{equation?<div className="shrink-0 max-h-[40%] overflow-auto rounded-lg bg-indigo-tint p-2 ring-1 ring-indigo/30"><ClyMathText text={"\\["+equation.latex+"\\]"} />{equation.caption?<p className="text-xs text-ink-2">{equation.caption}</p>:null}</div>:null}<div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px]">
+    {!voiceActive?<><button type="button" className="cly-chip !py-1 !text-xs" disabled={current===0} onClick={()=>setReview(current-1)}>Previous step</button><button type="button" className="cly-chip !py-1 !text-xs" disabled={current>=steps.length-1} onClick={()=>setReview(current+1)}>Next step</button></>:null}
+    </div>{voiceActive?<p className="text-center text-[10px] text-ink-muted">{paused?'Paused briefly; resumes automatically to protect the live connection.':'Tap a highlighted part to ask about it. Speak to ask a follow-up.'}</p>:null}</>:<p className="text-xs text-ink-muted">Visual hidden. Pin to follow the explanation.</p>}
+  </section>
+}

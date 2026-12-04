@@ -1,4 +1,14 @@
-# Connect Cly tutor 1.6.0 to Clymber
+# Connect Cly tutor 1.14.8 to Clymber
+
+## 1.14.8 integration update
+
+Deploy the updated Node service and host companion together: voice protocol adds guided_cue, reply_stopped/reply_resumed, stop_reply and question_activity. Preserve the existing signed bridge, authorization, stable student identity, database and host mounts. The test-only page and Cloudflare review worker are not included.
+
+- Copy the entire companion subtree (including ClyVisual, ClyGuidedStage and use-question-activity) and src/audio including guided-timeline.ts. The UI retains the existing mount props.
+- The live board uses provider tool calls and approximate caption-aligned focus; the exact reviewed CAT seating set has validated state recovery. Other sets remain model-generated, subject to validation. No answer disclosure is permitted in hint-only mode.
+- The service retains native Gemini audio/STT and browser echo cancellation. Recognized stop commands are deterministic; Stop reply clears queued playback without closing voice. Foreign caption handling is conservative, not speaker identification.
+- Retain server-only secrets; do not place GEMINI_API_KEY or the signing secret in client code. Do not deploy this change to production until the host typecheck, regression checks and live microphone/visual acceptance tests pass.
+- Run npm ci, npm run typecheck, npm run typecheck:integration and npm run test:integration-regression. Exercise the signed question and dashboard bridges, hints, logout, Hindi/Hinglish, interruption and diagram updates in staging.
 
 This repository is the website integration build of Cly: the tutor service, the companion UI and these Next.js connection files. The local test host (demo profiles, test papers and the test page) is kept in the separate AI_Tutor testing repository and is not part of this build. The files in `nextjs/` connect the tutor to the **complete, signed-in Clymber website**, using its current question and authorized teaching material. They retain the original Cly entry and layout rather than installing the standalone demo page inside the site.
 
