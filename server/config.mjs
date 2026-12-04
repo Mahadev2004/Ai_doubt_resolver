@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { TEACHING_STYLES, normalizeTeachingStyle } from './teaching-style.mjs'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export const VERSION = '1.6.0'
+export const VERSION = '1.14.8'
 export const DEFAULT_VOICE = 'Achernar'
 export const VOICES = Object.freeze([DEFAULT_VOICE, 'Charon', 'Kore'])
 
