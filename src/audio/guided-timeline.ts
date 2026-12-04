@@ -1,7 +1,7 @@
 import type { VoiceEvent } from './voice-session'
 
-export type GuidedStep = { id:string; visual?:unknown; equation?:unknown; start:number; end:number; buffers:AudioBuffer[] }
-const MAX_STEPS=48
+export type GuidedStep = { id:string; visual?:unknown; equation?:unknown; start:number; end:number; buffers:AudioBuffer[]; captionAligned?:boolean }
+const MAX_STEPS=96
 const MAX_REPLAY_SECONDS=120
 
 /** Server cues precede the associated PCM. Use the output clock, never websocket arrival time. */
@@ -17,13 +17,20 @@ export class GuidedTimeline {
   enqueue(event:VoiceEvent, now:number, queuedUntil:number) {
     if(typeof event.id!=='string'||(!event.visual&&!event.equation)) return
     this.tick(now)
-    if(this.nextTurn) {this.reset()}
+    let carry:unknown;
+    if(this.nextTurn) {carry=this.steps.slice(0,this.active+1).reverse().find(s=>s.visual)?.visual;this.reset()}
+    // A newly queued turn must not be marked finished at the previous turn's audio boundary.
+    this.completeAt=null
+    const boundary=Math.max(now,this.steps.at(-1)?.start??0,queuedUntil-(event.captionAligned?0.8:0));
     if(this.steps.length>=MAX_STEPS) return
-    const step:GuidedStep={id:event.id,visual:event.visual,equation:event.equation,start:Math.max(now,queuedUntil),end:Math.max(now,queuedUntil),buffers:[]}
+    const step:GuidedStep={id:event.id,visual:event.visual??carry,equation:event.equation,start:boundary,end:boundary,buffers:[],captionAligned:event.captionAligned===true}
     // Several cues may precede the same audio chunk; commit the earlier cue at the shared boundary rather than blocking the queue.
-    this.steps.push(step);this.pending=step
+    // A caption may arrive just after its audio. Schedule against the output clock with bounded lookback.
+    if(this.pending)this.pending=null;
+    this.steps.push(step);this.pending=step.captionAligned?null:step
     // Initial diagram is visible before speech. Later cues wait for their audio boundary.
-    if(this.active<0 && queuedUntil<=now) this.activate(this.steps.length-1)
+    if(this.active<0 && boundary<=now) this.activate(this.steps.length-1)
+    else this.tick(now)
   }
   audio(buffer:AudioBuffer, when:number) {
     // A newly arriving answer must not overwrite a fully played previous answer.
@@ -46,7 +53,7 @@ export class GuidedTimeline {
     const step=this.steps[index];if(!step)return
     this.active=index;this.emit({type:'guided_active',id:step.id,visual:step.visual,equation:step.equation,index,total:this.steps.length})
   }
-  complete(when:number){this.completeAt=when}
+  complete(when:number){this.pending=null;this.completeAt=when}
   cancel(ids:string[],now:number){
     const cancelled=new Set(ids);const activeId=this.steps[this.active]?.id
     this.steps=this.steps.filter((step,i)=>i<=this.active||!cancelled.has(step.id))

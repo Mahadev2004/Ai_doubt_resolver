@@ -1,0 +1,86 @@
+{
+ "about": "Reviewed diagrams for the testing question packs (Cly 1.16.0). Each entry is used for a question with this id, or with the same wording on another site, only while its wording matches the fingerprint (sha256 of stem and context). A website can also pass its own reviewed_visuals with a signed question. See docs/REVIEWED_VISUALS.md.",
+ "version": 1,
+ "questions": {
+  "cat2025-slot1-q35": {
+   "fingerprint": "c7befd00b9bec51b11e0106bef9da476",
+   "reviewedVisuals": {
+    "diagram": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}, {"label": "Chhavi"}], "caption": "Starting positions"},
+    "replace": true,
+    "states": [
+     {"turn": 0, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}, {"label": "Chhavi"}], "caption": "Starting positions"}},
+     {"turn": 1, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}], "caption": "Positions at the end of Turn 1"}},
+     {"turn": 2, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}], "caption": "Positions at the end of Turn 2"}},
+     {"turn": 3, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Empty"}], "caption": "Positions at the end of Turn 3"}},
+     {"turn": 4, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Empty"}], "caption": "Positions at the end of Turn 4"}},
+     {"turn": 5, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Aslam"}], "caption": "Positions at the end of Turn 5"}},
+     {"turn": 6, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Chhavi"}, {"label": "Aslam"}], "caption": "Positions at the end of Turn 6"}},
+     {"turn": 7, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}], "caption": "One valid Turn 7 arrangement; Chhavi can also occupy Chair 1"}},
+     {"turn": 7, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Chhavi"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}], "caption": "One valid Turn 7 arrangement; Chhavi can also occupy Chair 3"}, "variant": "clockwise", "words": ["clockwise", "chair 1", "chair one"], "exclude": ["counter clockwise", "counter-clockwise", "counterclockwise"]}
+    ]
+   }
+  },
+  "cat2025-slot1-q36": {
+   "fingerprint": "2d6fd3c0c01fbd2e4b730384272d8e6e",
+   "reviewedVisuals": {
+    "diagram": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Empty"}], "caption": "Positions at the end of Turn 3"},
+    "replace": true,
+    "states": [
+     {"turn": 0, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}, {"label": "Chhavi"}], "caption": "Starting positions"}},
+     {"turn": 1, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}], "caption": "Positions at the end of Turn 1"}},
+     {"turn": 2, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}], "caption": "Positions at the end of Turn 2"}},
+     {"turn": 3, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Empty"}], "caption": "Positions at the end of Turn 3"}},
+     {"turn": 4, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Empty"}], "caption": "Positions at the end of Turn 4"}},
+     {"turn": 5, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Aslam"}], "caption": "Positions at the end of Turn 5"}},
+     {"turn": 6, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Chhavi"}, {"label": "Aslam"}], "caption": "Positions at the end of Turn 6"}},
+     {"turn": 7, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}], "caption": "One valid Turn 7 arrangement; Chhavi can also occupy Chair 1"}},
+     {"turn": 7, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Chhavi"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}], "caption": "One valid Turn 7 arrangement; Chhavi can also occupy Chair 3"}, "variant": "clockwise", "words": ["clockwise", "chair 1", "chair one"], "exclude": ["counter clockwise", "counter-clockwise", "counterclockwise"]}
+    ]
+   }
+  },
+  "cat2025-slot1-q37": {
+   "fingerprint": "66a344d45e730fba205cc43db917e60f",
+   "reviewedVisuals": {
+    "diagram": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Chhavi"}, {"label": "Aslam"}], "caption": "Positions at the end of Turn 6"},
+    "replace": true,
+    "states": [
+     {"turn": 0, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}, {"label": "Chhavi"}], "caption": "Starting positions"}},
+     {"turn": 1, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}], "caption": "Positions at the end of Turn 1"}},
+     {"turn": 2, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}], "caption": "Positions at the end of Turn 2"}},
+     {"turn": 3, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Empty"}], "caption": "Positions at the end of Turn 3"}},
+     {"turn": 4, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Empty"}], "caption": "Positions at the end of Turn 4"}},
+     {"turn": 5, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Aslam"}], "caption": "Positions at the end of Turn 5"}},
+     {"turn": 6, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Chhavi"}, {"label": "Aslam"}], "caption": "Positions at the end of Turn 6"}},
+     {"turn": 7, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}], "caption": "One valid Turn 7 arrangement; Chhavi can also occupy Chair 1"}},
+     {"turn": 7, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Chhavi"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}], "caption": "One valid Turn 7 arrangement; Chhavi can also occupy Chair 3"}, "variant": "clockwise", "words": ["clockwise", "chair 1", "chair one"], "exclude": ["counter clockwise", "counter-clockwise", "counterclockwise"]}
+    ]
+   }
+  },
+  "cat2025-slot1-q38": {
+   "fingerprint": "994aa34a415efdfe0ba5bed87e88b00f",
+   "reviewedVisuals": {
+    "diagram": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}], "caption": "One valid Turn 7 arrangement; Chhavi can also occupy Chair 1"},
+    "replace": true,
+    "states": [
+     {"turn": 0, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}, {"label": "Chhavi"}], "caption": "Starting positions"}},
+     {"turn": 1, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}], "caption": "Positions at the end of Turn 1"}},
+     {"turn": 2, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}], "caption": "Positions at the end of Turn 2"}},
+     {"turn": 3, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Empty"}], "caption": "Positions at the end of Turn 3"}},
+     {"turn": 4, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Aslam"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Empty"}], "caption": "Positions at the end of Turn 4"}},
+     {"turn": 5, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Bashir"}, {"label": "Davies"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Aslam"}], "caption": "Positions at the end of Turn 5"}},
+     {"turn": 6, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Chhavi"}, {"label": "Aslam"}], "caption": "Positions at the end of Turn 6"}},
+     {"turn": 7, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Empty"}, {"label": "Empty"}, {"label": "Chhavi"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}], "caption": "One valid Turn 7 arrangement; Chhavi can also occupy Chair 1"}},
+     {"turn": 7, "visual": {"type": "arrangement", "layout": "circle", "items": [{"label": "Chhavi"}, {"label": "Empty"}, {"label": "Empty"}, {"label": "Davies"}, {"label": "Bashir"}, {"label": "Empty"}, {"label": "Aslam"}], "caption": "One valid Turn 7 arrangement; Chhavi can also occupy Chair 3"}, "variant": "clockwise", "words": ["clockwise", "chair 1", "chair one"], "exclude": ["counter clockwise", "counter-clockwise", "counterclockwise"]}
+    ]
+   }
+  },
+  "cat2025-slot1-q49": {
+   "fingerprint": "81d00bb36b2c481a851cd5b567e8c9fe",
+   "reviewedVisuals": {
+    "diagram": {"type": "geometry", "points": [{"id": "C", "x": 50, "y": 55.3}, {"id": "P", "x": 17.9, "y": 23.3}, {"id": "Q", "x": 82.1, "y": 23.3}, {"id": "M", "x": 50, "y": 23.3}, {"id": "S", "x": 10, "y": 76.7}, {"id": "R", "x": 90, "y": 76.7}, {"id": "N", "x": 50, "y": 76.7}], "segments": [{"from": "P", "to": "Q", "label": "12 cm"}, {"from": "S", "to": "R", "label": "4√14 cm"}, {"from": "P", "to": "S"}, {"from": "Q", "to": "R"}, {"from": "C", "to": "M", "label": "6 cm", "dashed": true}, {"from": "C", "to": "N", "label": "4 cm", "dashed": true}, {"from": "M", "to": "Q", "label": "6 cm"}, {"from": "N", "to": "R", "label": "2√14 cm"}, {"from": "C", "to": "Q", "label": "6√2 cm"}, {"from": "C", "to": "R", "label": "6√2 cm"}], "angles": [{"a": "M", "vertex": "Q", "b": "C", "label": "45°"}, {"a": "Q", "vertex": "M", "b": "C", "label": "90°"}, {"a": "C", "vertex": "N", "b": "R", "label": "90°"}], "circles": [{"center": "C", "radius": 45.4}], "caption": "Parallel chords PQ and SR; PQRS is the trapezium"},
+    "replace": true,
+    "keepBoard": true
+   }
+  }
+ }
+}

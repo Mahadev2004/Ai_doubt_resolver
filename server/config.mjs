@@ -2,12 +2,11 @@ import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TEACHING_STYLES, normalizeTeachingStyle } from './teaching-style.mjs'
+import { normalizeTeachingStyle } from './teaching-style.mjs'
+import { DEFAULT_VOICE, VOICES } from './public-config.mjs'
+export { VERSION, DEFAULT_VOICE, VOICES, publicConfig } from './public-config.mjs'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export const VERSION = '1.14.8'
-export const DEFAULT_VOICE = 'Achernar'
-export const VOICES = Object.freeze([DEFAULT_VOICE, 'Charon', 'Kore'])
 
 export function loadLocalEnv(root = ROOT) {
   try {
@@ -71,10 +70,8 @@ export function loadConfig(env = process.env, root = ROOT) {
     siteSecret, secureCookie: publicOrigin.startsWith('https://'),
     databasePath: resolve(root, env.CLY_DB_PATH || 'runtime/cly.sqlite'),
     textTimeoutMs: integer(env.CLY_TEXT_TIMEOUT_MS, 60000, 1000, 120000, 'CLY_TEXT_TIMEOUT_MS'),
-    voiceMaxMs: integer(env.CLY_VOICE_MAX_SECONDS, 180, 30, 600, 'CLY_VOICE_MAX_SECONDS') * 1000,
+    voiceIdleMs: (idle => idle && Math.max(30, idle) * 1000)(integer(env.CLY_VOICE_IDLE_SECONDS, 90, 0, 3600, 'CLY_VOICE_IDLE_SECONDS')) || null,
+    voiceMaxMs: integer(env.CLY_VOICE_MAX_SECONDS, 0, 0, 28800, 'CLY_VOICE_MAX_SECONDS') * 1000 || null,
   })
 }
 
-export function publicConfig(config) {
-  return { ok: true, version: VERSION, mode: config.mode, provider: config.provider, keyConfigured: Boolean(config.apiKey), textModel: config.textModel, liveModel: config.liveModel, voices: VOICES, voiceName: config.voiceName, teachingStyle: config.teachingStyle ?? 'moderate', teachingStyles: TEACHING_STYLES }
-}

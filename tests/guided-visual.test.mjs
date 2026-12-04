@@ -34,3 +34,21 @@ test('generic visual focus validates ids and progressively reveals only known pa
 })
 
 test('a spoken follow-up without a new cue retains the existing teaching board',()=>{const events=[];const t=new GuidedTimeline(e=>events.push(e));t.enqueue({id:'board',visual:{type:'geometry'}},0,0);t.audio({duration:1},0);t.complete(1);t.tick(1);t.audio({duration:1},2);assert.equal(t.steps.length,1);assert.equal(t.steps[0].id,'board');assert.equal(events.filter(e=>e.type==='guided_reset').length,0)})
+
+test('caption focus can still advance during a full response and follow an explicit cue',()=>{
+ const events=[];const t=new GuidedTimeline(e=>events.push(e))
+ t.enqueue({id:'base',visual:{type:'geometry'}},0,0);t.audio({duration:3},0)
+ t.enqueue({id:'explicit',visual:{type:'geometry',focusTargets:['line:C:M']}},0,3);t.audio({duration:4},3)
+ t.enqueue({id:'caption',visual:{type:'geometry',focusTargets:['line:C:N']},captionAligned:true},1,7)
+ t.tick(6.19);assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'explicit')
+ t.tick(6.2);assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'caption')
+ t.complete(7);t.tick(7)
+ t.enqueue({id:'equation',equation:{latex:'x=4'}},7,7)
+ assert.equal(t.steps[0].visual.type,'geometry')
+})
+test('late final cue is not stranded when no further PCM arrives',()=>{
+ const events=[];const t=new GuidedTimeline(e=>events.push(e))
+ t.enqueue({id:'first',visual:{}},0,0);t.audio({duration:2},0)
+ t.enqueue({id:'last',visual:{}},1,2);t.complete(2);t.tick(2)
+ assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'last')
+})

@@ -52,6 +52,15 @@ export function lastVisualIn(texts) {
 export const POINTABLE = Object.freeze(['steps', 'number_line', 'venn', 'bar_chart', 'geometry', 'table', 'arrangement', 'ratio', 'equation'])
 export const POINT_LIMITS = Object.freeze({ perSession: 120, labels: 6, segments: 6, points: 8, cells: 8 })
 
+const loose = value => squash(value).replace(/\\(?:left|right|,|;|!|quad)/g, '').replace(/\\(?:frac|dfrac|sqrt|cdot|times|text|mathrm)/g, m => ({ '\\cdot': '*', '\\times': '*' })[m] ?? '').replace(/[\s{}$\\]/g, '').replace(/[×·]/g, '*')
+/** A looser name match: equal ignoring spacing and TeX, or one contains the other (3+ characters). */
+function looseMatch(want, value) {
+  const a = loose(want); const b = loose(value)
+  if (!a || !b) return false
+  if (a === b) return true
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a]
+  return short.length >= 3 && long.includes(short)
+}
 const squash = value => String(value ?? '').toLowerCase().normalize('NFKC').replace(/[\s·.,:;]+/g, ' ').replace(/[−–—]/g, '-').trim()
 
 
@@ -85,10 +94,25 @@ export function inferCaptionFocus(current,delta,prior=''){
   for(const m of source.matchAll(pattern)){if((m.index??0)+m[0].length<=before.length)continue;const i=seatNumber(m[1]);if(i>=1&&i<=current.items.length)labels.push('chair '+i)}
   for(const item of current.items){const person=occupant(item.label);if(named(person))labels.push(person)}
  }else if(current.type==='geometry'){
-  const points=[],segments=[]
+  const points=[],segments=[],angles=[]
   for(const p of current.points)if(seen('(?:\\b(?:point|vertex|angle)\\s+|(?:बिंदु|कोण)\\s*)'+literal(p.id)+'(?![\\p{L}\\p{N}])'))points.push(p.id)
-  for(const s of current.segments){const a=literal(s.from),b=literal(s.to);if(seen('(?:\\b(?:line|side|segment|diagonal)\\s+|(?:रेखा|भुजा|विकर्ण)\\s*)(?:'+a+'\\s*[-–]?\\s*'+b+'|'+b+'\\s*[-–]?\\s*'+a+')(?![\\p{L}\\p{N}])')||named(s.label))segments.push({from:s.from,to:s.to})}
-  if(points.length||segments.length){try{return normalizePointAt({points:points.slice(0,8),segments:segments.slice(0,6)},current)}catch{return null}}
+  for(const s of current.segments){
+   const a=literal(s.from),b=literal(s.to),pair='(?:'+a+'\\s*[-–]?\\s*'+b+'|'+b+'\\s*[-–]?\\s*'+a+')'
+   // Exact uppercase identifiers also occur without the word "segment"; do not match unit cm.
+   if(seen('(?:\\b(?:line|side|segment|diagonal|chord|radius|base|distance)\\s+|(?:रेखा|भुजा|विकर्ण)\\s*)'+pair+'(?![\\p{L}\\p{N}])')||seen('(?<![\\p{L}\\p{N}])'+pair+'(?![\\p{L}\\p{N}])','gu')||named(s.label))segments.push({from:s.from,to:s.to})
+  }
+  // Named polygons/triangles in captions: focus only edges present in the board.
+  for(const m of source.matchAll(/(?:triangle|त्रिभुज|ट्रायंगल|quadrilateral|trapezium|ट्रेपेज़ियम)\s+([A-Z]{3,4})(?![A-Z])/gu)){
+   if((m.index??0)+m[0].length<=before.length)continue
+   const ids=[...m[1]];if(!ids.every(id=>current.points.some(p=>p.id===id)))continue
+   for(const id of ids)if(!points.includes(id))points.push(id)
+   for(const s of current.segments)if(ids.includes(s.from)&&ids.includes(s.to))segments.push({from:s.from,to:s.to})
+  }
+  for(const [i,a] of (current.angles??[]).entries()){
+   const names=[a.a+a.vertex+a.b,a.b+a.vertex+a.a].map(literal).join('|')
+   if(seen('(?:angle\\s+|कोण\\s*|∠)(?:'+names+')(?![\\p{L}\\p{N}])')||named(a.label))angles.push(i)
+  }
+  if(points.length||segments.length||angles.length){try{const focus=points.length||segments.length?normalizePointAt({points:[...new Set(points)].slice(0,8),segments:segments.slice(0,6)},current):{};return {...focus,...(angles.length?{angles}:{})}}catch{return null}}
   return null
  }else for(const name of pointableParts(current))if(named(name))labels.push(name)
  if(!labels.length)return null
@@ -108,65 +132,72 @@ export function normalizePointAt(spec, current) {
   const focus = {}
   const add = (key, value) => { const list = (focus[key] ??= []); if (!list.some(item => JSON.stringify(item) === JSON.stringify(value))) list.push(value) }
   const byIndex = (key, length) => { if (step !== null && Number.isInteger(step) && step >= 1 && step <= length) add(key, step - 1) }
-  switch (current.type) {
-    case 'geometry': {
-      const ids = new Set(current.points.map(point => point.id))
-      const side = (from, to) => current.segments.findIndex(segment => (segment.from === from && segment.to === to) || (segment.from === to && segment.to === from))
-      for (const value of list(spec.segments ?? [], 0, POINT_LIMITS.segments)) {
-        const [from, to] = segmentPair(value, ids)
-        if (!ids.has(from) || !ids.has(to) || from === to) continue
-        const index = side(from, to)
-        // Part of a drawn side (BD on BC) is drawn solid over it; a new line (an altitude) dashed.
-        if (index >= 0) add('segments', index); else add('extra', { from, to, ...(onDrawnSide(current, from, to) ? { solid: true } : {}) })
+  // The exact names first; only when none matches, a looser reading (spacing and TeX ignored,
+  // "Bashir" for "3 (Bashir)", "x + 2" inside "2x + 4 = x + 2").
+  const match = named => {
+    switch (current.type) {
+      case 'geometry': {
+        const ids = new Set(current.points.map(point => point.id))
+        const side = (from, to) => current.segments.findIndex(segment => (segment.from === from && segment.to === to) || (segment.from === to && segment.to === from))
+        for (const value of list(spec.segments ?? [], 0, POINT_LIMITS.segments)) {
+          const [from, to] = segmentPair(value, ids)
+          if (!ids.has(from) || !ids.has(to) || from === to) continue
+          const index = side(from, to)
+          // Part of a drawn side (BD on BC) is drawn solid over it; a new line (an altitude) dashed.
+          if (index >= 0) add('segments', index); else add('extra', { from, to, ...(onDrawnSide(current, from, to) ? { solid: true } : {}) })
+        }
+        for (const value of list(spec.points ?? [], 0, POINT_LIMITS.points)) {
+          const id = text(plain(value) ? value.id : value, 6)
+          if (ids.has(id)) add('points', id)
+        }
+        current.points.forEach(point => { if (named(point.id) || named(point.label)) add('points', point.id) })
+        current.segments.forEach((segment, i) => { if (named(segment.label) || named(segment.from + segment.to) || named(segment.to + segment.from)) add('segments', i) })
+        current.circles.forEach((circle, i) => { if (named(circle.label)) add('circles', i) })
+        ;(current.angles??[]).forEach((angle,i)=>{if(named(angle.label)||named(angle.a+angle.vertex+angle.b)||named(angle.b+angle.vertex+angle.a))add('angles',i)})
+        break
       }
-      for (const value of list(spec.points ?? [], 0, POINT_LIMITS.points)) {
-        const id = text(plain(value) ? value.id : value, 6)
-        if (ids.has(id)) add('points', id)
-      }
-      current.points.forEach(point => { if (named(point.id) || named(point.label)) add('points', point.id) })
-      current.segments.forEach((segment, i) => { if (named(segment.label) || named(segment.from + segment.to) || named(segment.to + segment.from)) add('segments', i) })
-      current.circles.forEach((circle, i) => { if (named(circle.label)) add('circles', i) })
-      break
+      case 'steps':
+        byIndex('steps', current.steps.length)
+        current.steps.forEach((item, i) => { if (named(item.title)) add('steps', i) })
+        break
+      case 'number_line':
+        current.points.forEach((point, i) => { if (named(point.label) || named(point.value)) add('marks', i) })
+        current.ranges.forEach((range, i) => { if (named(range.label)) add('ranges', i) })
+        break
+      case 'venn':
+        current.sets.forEach((set, i) => { if (named(set)) add('sets', i) })
+        current.regions.forEach((region, i) => { if (named(region.value)) add('regions', i) })
+        break
+      case 'bar_chart':
+        current.bars.forEach((bar, i) => { if (named(bar.label)) add('bars', i) })
+        break
+      case 'table':
+        for (const cell of list(spec.cells ?? [], 0, POINT_LIMITS.cells)) {
+          if (!plain(cell)) continue
+          const row = number(cell.row); const col = number(cell.col)
+          if (Number.isInteger(row) && Number.isInteger(col) && row >= 0 && row < current.rows.length && col >= 0 && col < current.columns.length) add('cells', { row, col })
+        }
+        current.columns.forEach((column, i) => { if (named(column)) add('columns', i) })
+        current.rows.forEach((row, r) => row.forEach((cell, c) => { if (cell && cell !== '?' && named(cell)) add('cells', { row: r, col: c }) }))
+        break
+      case 'arrangement':
+        byIndex('items', current.items.length)
+        current.items.forEach((item,i)=>{const person=occupant(item.label);if(named(item.label)||(!emptyName(person)&&named(person))||wanted.some(value=>seatNumber(value)===i+1))add('items',i)})
+        break
+      case 'ratio':
+        current.groups.forEach((group, g) => {
+          if (named(group.label)) add('groups', g)
+          group.parts.forEach((part, j) => { if (named(part.label) || named(`${group.label} ${part.label}`)) add('parts', { group: g, part: j }) })
+        })
+        break
+      case 'equation':
+        byIndex('terms', current.terms.length)
+        current.terms.forEach((term, i) => { if (named(term.label)) add('terms', i) })
+        break
     }
-    case 'steps':
-      byIndex('steps', current.steps.length)
-      current.steps.forEach((item, i) => { if (named(item.title)) add('steps', i) })
-      break
-    case 'number_line':
-      current.points.forEach((point, i) => { if (named(point.label) || named(point.value)) add('marks', i) })
-      current.ranges.forEach((range, i) => { if (named(range.label)) add('ranges', i) })
-      break
-    case 'venn':
-      current.sets.forEach((set, i) => { if (named(set)) add('sets', i) })
-      current.regions.forEach((region, i) => { if (named(region.value)) add('regions', i) })
-      break
-    case 'bar_chart':
-      current.bars.forEach((bar, i) => { if (named(bar.label)) add('bars', i) })
-      break
-    case 'table':
-      for (const cell of list(spec.cells ?? [], 0, POINT_LIMITS.cells)) {
-        if (!plain(cell)) continue
-        const row = number(cell.row); const col = number(cell.col)
-        if (Number.isInteger(row) && Number.isInteger(col) && row >= 0 && row < current.rows.length && col >= 0 && col < current.columns.length) add('cells', { row, col })
-      }
-      current.columns.forEach((column, i) => { if (named(column)) add('columns', i) })
-      current.rows.forEach((row, r) => row.forEach((cell, c) => { if (cell && cell !== '?' && named(cell)) add('cells', { row: r, col: c }) }))
-      break
-    case 'arrangement':
-      byIndex('items', current.items.length)
-      current.items.forEach((item,i)=>{const person=occupant(item.label);if(named(item.label)||(!emptyName(person)&&named(person))||wanted.some(value=>seatNumber(value)===i+1))add('items',i)})
-      break
-    case 'ratio':
-      current.groups.forEach((group, g) => {
-        if (named(group.label)) add('groups', g)
-        group.parts.forEach((part, j) => { if (named(part.label) || named(`${group.label} ${part.label}`)) add('parts', { group: g, part: j }) })
-      })
-      break
-    case 'equation':
-      byIndex('terms', current.terms.length)
-      current.terms.forEach((term, i) => { if (named(term.label)) add('terms', i) })
-      break
   }
+  match(named)
+  if (!Object.keys(focus).length && wanted.length) match(value => value !== undefined && value !== null && wanted.some(want => looseMatch(want, value)))
   if (!Object.keys(focus).length) throw new TypeError('nothing_matched')
   const note = caption(spec.note)
   return note ? { ...focus, note } : focus
@@ -183,7 +214,7 @@ function onDrawnSide(figure, from, to) {
 export function pointableParts(current) {
   if (!plain(current)) return []
   const names = {
-    geometry: () => [...current.points.map(point => point.id), ...current.segments.map(segment => segment.from + segment.to), ...current.segments.map(segment => segment.label).filter(Boolean)],
+    geometry: () => [...current.points.map(point => point.id), ...current.segments.map(segment => segment.from + segment.to), ...current.segments.map(segment => segment.label).filter(Boolean),...(current.angles??[]).map(a=>a.a+a.vertex+a.b)],
     steps: () => current.steps.map((item, i) => `step ${i + 1}`),
     number_line: () => [...current.points.map(point => point.label ?? fmtNumber(point.value)), ...current.ranges.map(range => range.label).filter(Boolean)],
     venn: () => [...current.sets, ...current.regions.map(region => region.value)],
@@ -216,8 +247,8 @@ export const POINT_AT_DECLARATION = Object.freeze({
 export const POINT_AT_KEYS = Object.freeze(Object.keys(POINT_AT_DECLARATION.parameters.properties))
 
 /** Voice instruction for the board; appended to the voice VISUALS rules. */
-export const BOARD_INSTRUCTION = `THE BOARD: the last visual you show stays pinned above the conversation while you speak, so the learner looks at it the whole time. Explain it part by part, and before each sentence about a particular part (a side, an angle's point, a length label, a step, a mark, a set or region, a bar, a cell, a seat, a ratio part or an equation term), call point_at with exactly that part so it lights up while you say it:
-- figure: segments (from, to) and points (ids), or labels (a side's label such as "8 cm"); a line not drawn yet (an altitude, a diagonal) appears dashed.
-- steps, arrangement or equation: step (1-based number); other visuals: labels (the exact label, set name, bar label, column name or cell text) or cells (zero-based row and col).
-- note: optional, a few words on what this part shows, such as "BD = 7, half of BC".
-Point at one thing per sentence, in the order you talk about it, and keep talking without pausing or announcing it. In voice use point_at instead of a focus visual for a figure that is already on the board; call show_visual only for a new visual. A diagram alone is not an illustrated explanation. Point at each spoken step, not just the end. For seating use step 1 through the chair count or labels such as Chair 5 or Bashir. When seating changes show a complete arrangement containing every person, including the mover. If point_at reports an error retry with a simpler known part.`
+export const BOARD_INSTRUCTION = `THE BOARD: the last visual you show stays pinned above the conversation while you speak. Explain it part by part: just before each sentence about one part (a side, point, angle, length label, step, mark, set or region, bar, cell, seat, ratio part or equation term), call point_at with that part so it lights up as you say it:
+- figure: segments (from, to), points (ids) or labels (a side's label such as "8 cm", an angle name such as MQC); a line not drawn yet (an altitude, a diagonal) appears dashed.
+- steps, arrangement or equation: step (1-based); seating also labels such as Chair 5 or Bashir. Other visuals: labels (exact label, set name, bar label, column name or cell text) or cells (zero-based row and col).
+- note: optional, a few words such as "BD = 7, half of BC".
+One part per sentence, in speaking order, without pausing or announcing it; speak that sentence before the next point_at, never all at once. Keep pointing through a full solution. For a figure already on the board use point_at, not a focus visual; call show_visual only for a new visual, and keep the complete figure with its names and values rather than a calculation-only card. On a point_at error retry once with a simpler known part.`

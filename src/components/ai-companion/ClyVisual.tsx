@@ -2,6 +2,7 @@
 
 import { useEffect, createContext, useContext, type ReactNode, type KeyboardEvent } from 'react'
 import { ClyMathText } from './ClyMathText'
+import { diagramLabelText, vertexLabel } from './diagram-labels'
 
 /**
  * Draws one validated Cly visual (server/visuals.mjs) inside a reply. Everything is plain SVG or
@@ -15,7 +16,7 @@ type Steps = { type: 'steps'; steps: { title: string; detail?: string }[]; capti
 type NumberLine = { type: 'number_line'; min: number; max: number; points: { value: number; label?: string; open?: boolean }[]; ranges: { from: number; to: number; label?: string }[]; caption?: string }
 type Venn = { type: 'venn'; sets: string[]; regions: { sets: number[]; value: string }[]; outside?: string; caption?: string }
 type BarChart = { type: 'bar_chart'; bars: { label: string; value: number }[]; unit?: string; caption?: string }
-type Geometry = { type: 'geometry'; focus?: boolean; points: { id: string; x: number; y: number; label?: string; highlight?: boolean }[]; segments: { from: string; to: string; label?: string; dashed?: boolean; highlight?: boolean }[]; circles: { center: string; radius: number; label?: string }[]; caption?: string }
+type Geometry = { type: 'geometry'; focus?: boolean; points: { id: string; x: number; y: number; label?: string; highlight?: boolean }[]; segments: { from: string; to: string; label?: string; dashed?: boolean; highlight?: boolean }[]; circles: { center: string; radius: number; label?: string }[]; angles?: {a:string; vertex:string; b:string; label?:string}[]; caption?: string }
 type TableVisual = { type: 'table'; columns: string[]; rows: string[][]; active: { row: number; col: number }[]; caption?: string }
 type Arrangement = { type: 'arrangement'; layout: 'row' | 'circle'; items: { label: string; active?: boolean }[]; caption?: string }
 type Ratio = { type: 'ratio'; groups: { label: string; parts: { label: string; value: number }[] }[]; unit?: string; caption?: string }
@@ -149,10 +150,10 @@ function GeometryView({ visual }: { visual: Geometry & {focusTargets?:string[]} 
   const cy=visual.points.reduce((t,p)=>t+p.y*2.6,0)/visual.points.length
   const lines=visual.segments.flatMap(s=>{const a=at.get(s.from),b=at.get(s.to);return a&&b?[{a,b}]:[]})
   const boxes:{x:number;y:number;w:number;h:number}[]=[]
-  const labels:{id:string;label:string;x:number;y:number;active:boolean;ax:number;ay:number}[]=[]
+  const labels:{id:string;label:string;x:number;y:number;w:number;h:number;active:boolean;ax:number;ay:number}[]=[]
   const distance=(x:number,y:number,a:{x:number;y:number},b:{x:number;y:number})=>{const dx=b.x-a.x,dy=b.y-a.y;const t=Math.max(0,Math.min(1,((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(x-a.x-t*dx,y-a.y-t*dy)}
   function place(id:string,label:string,ax:number,ay:number,dx:number,dy:number,active:boolean){
-    const w=Math.min(156,Math.max(14,label.length*6.4)),h=15
+    const w=Math.min(180,Math.max(24,label.length*6.8+10)),h=/frac|\/\s*(?:sqrt|\\sqrt|√)/i.test(label)?36:22
     const angle=Math.atan2(dy,dx)
     let best={x:ax+18*Math.cos(angle),y:ay+18*Math.sin(angle),score:Infinity}
     for(const radius of [16,25,38,52,68])for(const delta of [0,0.65,-0.65,1.3,-1.3,2,-2,Math.PI]){
@@ -165,13 +166,23 @@ function GeometryView({ visual }: { visual: Geometry & {focusTargets?:string[]} 
       const score=overlap*1000+crossing*100+point*200+ring*80+radius+Math.abs(delta)*8
       if(score<best.score)best={x,y,score}
     }
-    boxes.push({x:best.x-w/2,y:best.y-h/2,w,h});labels.push({id,label,x:best.x,y:best.y,active,ax,ay})
+    boxes.push({x:best.x-w/2,y:best.y-h/2,w,h});labels.push({id,label,x:best.x,y:best.y,w,h,active,ax,ay})
   }
   const selected=visual.focusTargets??[]
   const isActive=(id:string,old?:boolean)=>selected.includes(id)||Boolean(old)
-  for(const p of visual.points){const q=at.get(p.id)!;place('point:'+p.id,p.label??p.id,q.x,q.y,q.x-cx||1,q.y-cy||-1,isActive('point:'+p.id,p.highlight))}
+  for(const p of visual.points){const q=at.get(p.id)!;place('point:'+p.id,vertexLabel(p.id,p.label),q.x,q.y,q.x-cx||1,q.y-cy||-1,isActive('point:'+p.id,p.highlight))}
   for(const s of visual.segments){if(!s.label)continue;const a=at.get(s.from),b=at.get(s.to);if(!a||!b)continue;const x=(a.x+b.x)/2,y=(a.y+b.y)/2;let dx=a.y-b.y,dy=b.x-a.x;if(dx*(x-cx)+dy*(y-cy)<0){dx=-dx;dy=-dy}place('line:'+s.from+':'+s.to,s.label,x,y,dx,dy,isActive('line:'+s.from+':'+s.to,s.highlight))}
   for(const [i,c] of visual.circles.entries()){const p=at.get(c.center);if(p&&c.label)place('circle:'+i,c.label,p.x,p.y-c.radius*2.6,0,-1,isActive('circle:'+i))}
+  const arcs=(visual.angles??[]).flatMap((a,i)=>{
+    const p=at.get(a.vertex),u=at.get(a.a),v=at.get(a.b);if(!p||!u||!v)return []
+    const start=Math.atan2(u.y-p.y,u.x-p.x),end=Math.atan2(v.y-p.y,v.x-p.x)
+    const sweep=Math.atan2(Math.sin(end-start),Math.cos(end-start));if(Math.abs(sweep)<.02)return []
+    const r=Math.min(20,Math.hypot(u.x-p.x,u.y-p.y)*.3,Math.hypot(v.x-p.x,v.y-p.y)*.3);if(r<3)return []
+    const a1={x:p.x+r*Math.cos(start),y:p.y+r*Math.sin(start)},a2={x:p.x+r*Math.cos(start+sweep),y:p.y+r*Math.sin(start+sweep)}
+    const mid=start+sweep/2,id='angle:'+i
+    if(a.label)place(id,a.label,p.x+r*Math.cos(mid),p.y+r*Math.sin(mid),Math.cos(mid),Math.sin(mid),isActive(id))
+    return [{id,label:a.label??a.a+a.vertex+a.b,d:`M ${a1.x} ${a1.y} A ${r} ${r} 0 0 ${sweep>0?1:0} ${a2.x} ${a2.y}`}]
+  })
   const minX=Math.min(-24,...boxes.map(b=>b.x-10),...visual.circles.map(c=>(at.get(c.center)?.x??0)-c.radius*2.6-10))
   const minY=Math.min(-24,...boxes.map(b=>b.y-10),...visual.circles.map(c=>(at.get(c.center)?.y??0)-c.radius*2.6-10))
   const maxX=Math.max(284,...boxes.map(b=>b.x+b.w+10),...visual.circles.map(c=>(at.get(c.center)?.x??0)+c.radius*2.6+10))
@@ -179,8 +190,9 @@ function GeometryView({ visual }: { visual: Geometry & {focusTargets?:string[]} 
   return <Frame caption={visual.caption??'Sketch, not to scale'} label="Geometry sketch"><svg viewBox={minX+' '+minY+' '+(maxX-minX)+' '+(maxY-minY)} className="mx-auto w-full max-w-[22rem]" role="img">
     {visual.circles.map((c,i)=>{const p=at.get(c.center);return p?<g key={i} {...part('circle:'+i,c.label??'Circle')}><circle cx={p.x} cy={p.y} r={c.radius*2.6} fill={TINT} fillOpacity={.3} stroke={ACCENT} strokeWidth={isActive('circle:'+i)?4:1.5}/></g>:null})}
     {visual.segments.map((s,i)=>{const a=at.get(s.from),b=at.get(s.to),id='line:'+s.from+':'+s.to;return a&&b?<g key={i} {...part(id,s.from+s.to+(s.label?': '+s.label:''))}><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={isActive(id,s.highlight)?ACCENT:INK} strokeWidth={isActive(id,s.highlight)?4:1.6} strokeDasharray={s.dashed?'5 4':undefined} strokeLinecap="round"/><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14}/></g>:null})}
+    {arcs.map(a=><g key={a.id} {...part(a.id,a.label)}><path d={a.d} fill="none" stroke={isActive(a.id)?ACCENT:INK} strokeWidth={isActive(a.id)?3:1.4}/></g>)}
     {visual.points.map(p=>{const q=at.get(p.id)!,id='point:'+p.id;return <g key={p.id} {...part(id,p.label??p.id)}><circle cx={q.x} cy={q.y} r={isActive(id,p.highlight)?5:3.2} fill={isActive(id,p.highlight)?ACCENT:INK}/></g>})}
-    {labels.map((l,i)=><g key={i} {...part(l.id,l.label)}>{Math.hypot(l.x-l.ax,l.y-l.ay)>32?<line x1={l.ax} y1={l.ay} x2={l.x} y2={l.y} stroke={MUTED} strokeWidth={.7} strokeDasharray="2 3"/>:null}<text x={l.x} y={l.y+4} fontSize={11} fontWeight={l.active?800:600} textAnchor="middle" fill={l.active?ACCENT:INK} paintOrder="stroke" stroke="white" strokeWidth={5} strokeLinejoin="round">{l.label}</text></g>)}
+    {labels.map((l,i)=>{const props=part(l.id,l.label);return <g key={i} {...props} style={{...props.style,opacity:props.style.visibility==='hidden'?0:l.active?1:.86}}>{Math.hypot(l.x-l.ax,l.y-l.ay)>32?<line x1={l.ax} y1={l.ay} x2={l.x} y2={l.y} stroke={MUTED} strokeWidth={.7} strokeDasharray="2 3"/>:null}<foreignObject x={l.x-l.w/2} y={l.y-l.h/2} width={l.w} height={l.h}><div style={{display:'flex',alignItems:'center',justifyContent:'center',height:'100%',fontSize:11,fontWeight:l.active?800:600,color:l.active?ACCENT:INK,whiteSpace:'nowrap'}}><span style={{background:'rgba(255,255,255,.94)',borderRadius:3,padding:'0 2px'}}><ClyMathText text={diagramLabelText(l.label)} preserveWhitespace={false}/></span></div></foreignObject></g>})}
   </svg></Frame>
 }
 

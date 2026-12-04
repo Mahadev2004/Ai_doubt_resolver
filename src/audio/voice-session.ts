@@ -53,7 +53,7 @@ export class ClyVoiceSession {
     const live: Resources = { stream: null, input: null, output: null, source: null, worklet: null, micMeter: null, replyMeter: null, socket: null, sources: new Set(), nextPlayAt: 0, frame: 0, ready: false, timeout: null, unwatch: null, skipped: 0 }
     this.live = live
     // Leaving the tab ends voice, so Cly never keeps listening and answering in the background.
-    live.unwatch = this.runtime.onHidden(() => { if (this.live === live) this.stop() })
+    live.unwatch = this.runtime.onHidden(() => { if (this.live === live) { try { if(live.socket?.readyState===1)live.socket.send(JSON.stringify({type:'voice_diagnostic',code:'tab_hidden',queuedMs:0})) } catch {} this.stop() } })
     const current = () => this.generation === generation && this.live === live
     this.callbacks.onState('starting')
     try {
@@ -124,7 +124,12 @@ export class ClyVoiceSession {
           if(this.replyHeld)return
           this.providerFinished=false
           try { this.play(live, message, current) }
-          catch { this.fail('Cly could not play that audio safely. Please reconnect.'); return }
+          catch (error) {
+            const code=error instanceof Error && error.message==='Voice playback fell behind'?'playback_backlog':error instanceof Error && /^(Invalid voice audio|Unsupported voice audio)/.test(error.message)?'invalid_audio':'playback_exception'
+            try { live.socket?.send(JSON.stringify({type:'voice_diagnostic',code,queuedMs:Math.min(180000,Math.max(0,Math.round((live.nextPlayAt-(live.output?.currentTime??0))*1000)))})) } catch {}
+            if(code==='playback_backlog'){this.stopCurrentReply();this.callbacks.onError('This explanation was too long for the audio queue. Ask Cly to continue from this step.');return}
+            this.fail(code==='invalid_audio'?'Cly received invalid audio. Please reconnect.':'Audio playback failed. Please reconnect.');return
+          }
         } else if (message.type === 'interrupted') {
           this.stopReply(live)
         } else if (message.type === 'transcript' && message.role === 'USER') {
@@ -143,6 +148,10 @@ export class ClyVoiceSession {
           this.providerFinished=true
           this.guided.complete(live.nextPlayAt)
           if (!live.sources.size) this.callbacks.onState('listening')
+        } else if (message.type === 'notice' && message.code === 'VOICE_IDLE') {
+          // The server ends a quiet session soon; anything said or typed keeps it open.
+          if (typeof message.message === 'string') this.callbacks.onError(message.message.slice(0, 500))
+          return
         } else if (message.type === 'notice' && message.code === 'CONVERSATION_BOUNDARY') {
           // Authored tutor guidance for a rejected typed message; capture and
           // the session remain available for a genuine follow-up.
@@ -152,7 +161,7 @@ export class ClyVoiceSession {
         } else if (message.type === 'error') {
           this.fail(typeof message.message === 'string' ? message.message.slice(0, 500) : 'Cly voice stopped. Please try again.')
           return
-        } else if (message.type === 'closed') { this.stop(); return }
+        } else if (message.type === 'closed') { if(message.reason==='session_limit')this.callbacks.onError('Voice session completed. Tap Talk to Cly to continue.');else if(message.reason==='idle')this.callbacks.onError('Voice paused after a quiet stretch. Tap Talk to Cly to continue.');else if(message.reason==='session_refresh')this.callbacks.onError('Voice connection refreshed by the provider. Tap Talk to Cly to continue.');this.stop(); return }
         this.callbacks.onEvent(message)
       }
     } catch (error) {
