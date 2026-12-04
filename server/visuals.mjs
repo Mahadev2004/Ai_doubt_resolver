@@ -162,6 +162,7 @@ const NORMALIZERS = {
     return {
       type: 'geometry', points,
       segments: list(spec.segments ?? [], 0, 15).map(segment => ({ from: known(segment.from), to: known(segment.to), ...(label(segment.label) ? { label: label(segment.label) } : {}), ...(segment.dashed ? { dashed: true } : {}) })),
+      ...(spec.angles === undefined ? {} : { angles: list(spec.angles, 0, 8).map(a=>({a:known(a.a),vertex:known(a.vertex),b:known(a.b),...(label(a.label)?{label:label(a.label)}:{})})).filter(a=>new Set([a.a,a.vertex,a.b]).size===3) }),
       circles: list(spec.circles ?? [], 0, 3).map(circle => { const radius = round(number(circle.radius) * scale); if (radius <= 0) throw new TypeError('Invalid radius.'); return { center: known(circle.center), radius: Math.min(radius, 60), ...(label(circle.label) ? { label: label(circle.label) } : {}) } }),
     }
   },
@@ -202,6 +203,7 @@ const NORMALIZERS = {
       points: geometry.points.map(point => ({ ...point, ...(focusPoints.has(point.id) ? { highlight: true } : {}) })),
       segments: segments.map(({ highlight, ...segment }) => highlight ? { ...segment, highlight: true } : segment),
       circles: geometry.circles,
+      ...(geometry.angles?{angles:geometry.angles}:{}),
       ...(caption(spec.note ?? spec.caption) ? { caption: caption(spec.note ?? spec.caption) } : {}),
     }
   },
@@ -213,7 +215,7 @@ export function lastGeometryIn(texts) {
   for (const value of Array.isArray(texts) ? texts : []) {
     if (typeof value !== 'string' || !value.includes('```' + VISUAL_FENCE)) continue
     for (const match of value.matchAll(/```cly-visual[^\n]*\n([\s\S]*?)\n```/g)) {
-      try { const visual = JSON.parse(match[1]); if (visual?.type === 'geometry' && !visual.focus && Array.isArray(visual.points) && Array.isArray(visual.segments)) found = { points: visual.points, segments: visual.segments, circles: Array.isArray(visual.circles) ? visual.circles : [] } } catch {}
+      try { const visual = JSON.parse(match[1]); if (visual?.type === 'geometry' && !visual.focus && Array.isArray(visual.points) && Array.isArray(visual.segments)) found = { points: visual.points, segments: visual.segments, circles: Array.isArray(visual.circles) ? visual.circles : [], ...(Array.isArray(visual.angles)?{angles:visual.angles}:{}) } } catch {}
     }
   }
   return found
@@ -223,7 +225,7 @@ export function lastGeometryIn(texts) {
 /** Stable addresses for every part of a normalized figure; focus cannot invent content. */
 export function visualTargetIds(v) {
   switch(v?.type) {
-    case 'geometry': return [...v.points.map(p=>'point:'+p.id), ...v.segments.map(s=>'line:'+s.from+':'+s.to), ...v.circles.map((_,i)=>'circle:'+i)]
+    case 'geometry': return [...v.points.map(p=>'point:'+p.id), ...v.segments.map(s=>'line:'+s.from+':'+s.to), ...v.circles.map((_,i)=>'circle:'+i), ...(v.angles??[]).map((_,i)=>'angle:'+i)]
     case 'steps': return v.steps.map((_,i)=>'step:'+i)
     case 'number_line': return [...v.points.map((_,i)=>'point:'+i), ...v.ranges.map((_,i)=>'range:'+i)]
     case 'venn': return [...v.sets.map((_,i)=>'set:'+i), ...v.regions.map((_,i)=>'region:'+i), ...(v.outside?['outside']:[])]
@@ -288,7 +290,7 @@ export function visualTracker(geometry = null) {
       if (!checked.visual) return checked
       if (focus) state.focuses += 1; else state.figures += 1
       state.last = checked.visual
-      if (!focus && checked.visual.type === 'geometry' && !checked.visual.focus) state.geometry = { points: checked.visual.points, segments: checked.visual.segments, circles: checked.visual.circles }
+      if (!focus && checked.visual.type === 'geometry' && !checked.visual.focus) state.geometry = { points: checked.visual.points, segments: checked.visual.segments, circles: checked.visual.circles, ...(checked.visual.angles?{angles:checked.visual.angles}:{}) }
       return checked
     },
   }
@@ -337,9 +339,9 @@ const SHAPES = `Shapes (JSON, double quotes, numbers as numbers):
 - equation: {"type":"equation","terms":[{"label":"a + "},{"label":"b − c","active":true},{"label":" = 12"}]} (literal mathematical fragments, use Unicode operators)
 - focus: {"type":"focus","segments":[{"from":"A","to":"D"}],"points":[{"id":"D"}],"note":"AD is the altitude to BC"} (the last figure again with these sides and points highlighted; a side not drawn yet is added dashed)`
 
-const WHEN = `Learners understand faster when they can see what you mean. Use visuals on your own, without waiting to be asked, as follows (at most two figures or diagrams per reply, plus focus steps):
-- Geometry or mensuration (triangle, circle, polygon, quadrilateral, coordinates): whenever you explain or solve it, your first visual is a geometry sketch of the figure with the given lengths or angles as labels. Include every point you will need later, such as the foot of an altitude, a midpoint or a centre. Then, for each step that uses particular sides or points, add a focus visual naming them just before you explain that step (up to six focus steps), so the learner sees exactly which sides you mean. If the figure was already shown earlier in this conversation, go straight to focus steps.
-- Full or step-by-step solution of any other question: include one steps visual with the 2 to 6 main steps.
+const WHEN = `Draw a diagram when the learner requests a visual explanation; otherwise explain naturally unless a diagram is already on the teaching board. Once a visual exists, always highlight the relevant parts automatically as you explain, without requiring a separate request (at most two base diagrams per reply, plus focus steps):
+- Geometry or mensuration (triangle, circle, polygon, quadrilateral, coordinates): when a visual is requested, use a complete geometry sketch with the actual circle or polygon, vertex names, given and correctly derived lengths, and angle labels, not a list of steps. Keep the original figure and add relevant computed values when established. Include every point you will need later, such as the foot of an altitude, a midpoint or a centre. Then, for each step that uses particular sides or points, add a focus visual naming them just before you explain that step (up to six focus steps), so the learner sees exactly which sides you mean. If the figure was already shown earlier in this conversation, go straight to focus steps.
+- For a requested visual in other questions, choose a useful diagram or a 2 to 6-step flow. Do not replace an existing geometry sketch with a list of steps merely because a full solution is requested.
 - Sets: venn; inequalities: number_line; comparisons: bar_chart. DILR assignments or comparisons: table (unknown cells "?"); seating/order: arrangement; mixtures, fractions and percentages: ratio (actual part quantities, consistent units); substitution and cancellation: equation (highlight the exact expression). A later visual can show only the updated step. Do not use a diagram if a simple sentence suffices.
 - When the point depends on particular words of the question, passage or an option (a condition in the stem, an RC line, a DILR clue, why an option fails): highlight those exact words, copied character for character.
 - A request for a visual is a hard priority, even if brief or repeated: diagram, sketch, figure, graph, draw, visual, डायग्राम, डाइग्राम, चित्र, आकृति, ग्राफ, नक्शा, diagram dikhao, diagram ke saath samjhao, bana ke samjhao, figure se samjhao. Recognize Hindi, Roman Hinglish, mixed scripts and speech-recognition variants. In voice call show_visual BEFORE any spoken explanation; if it fails, retry once with a simpler valid diagram. Never merely paraphrase the question or claim a diagram is visible without tool success. For a repeated request show the board again even if the diagram was shown earlier. Hint-only limits still apply.
@@ -358,7 +360,7 @@ const VOICE_FIELDS = `show_visual fields by type:
 - number_line: points (each value and label), ranges (each from, to, label), optional min and max.
 - venn: sets (2 or 3 names), regions (each sets: the names it belongs to, and value), outside (optional).
 - bar_chart: bars (each label and value), unit (optional).
-- geometry: points (each id, x, y; real lengths are fine, the sketch is fitted automatically; y grows downward), segments (each from, to, label), circles (each center, radius, label).
+- geometry: points (each id, x, y; real lengths are fine, the sketch is fitted automatically; y grows downward), segments (each from, to, label), circles (each center, radius, label), angles (each a, vertex, b, label; use the actual angle value). Label lengths with math symbols, e.g. 6√2 or \\sqrt{14}, and retain the vertex ID. Include all essential figure edges.
 - table: columns (names), rows (arrays of cell strings), active (zero-based row and col).
 - arrangement: layout ("row" or "circle"), items (an array of 2 to 12 objects, each with label and optional active boolean). For seven chairs use exactly seven entries ordered clockwise, including empty seats; e.g. {"type":"arrangement","layout":"circle","items":[{"label":"Empty"},{"label":"Davies"},{"label":"Empty"},{"label":"Bashir"},{"label":"Empty"},{"label":"Aslam"},{"label":"Chhavi"}]}. Never omit items, put the entire list in a single label, or omit a person who moved. Use an actual arrangement rather than replacing a requested circle with a table.
 - ratio: groups (label, parts each label and nonnegative value), unit.
@@ -401,6 +403,7 @@ export const SHOW_VISUAL_DECLARATION = Object.freeze({
       terms: array(object({ label: STRING, active: BOOLEAN })),
       segments: array(object({ from: STRING, to: STRING, label: STRING })),
       circles: array(object({ center: STRING, radius: NUMBER, label: STRING })),
+      angles: array(object({ a: STRING, vertex: STRING, b: STRING, label: STRING })),
     },
     required: ['type'],
   },
@@ -467,7 +470,7 @@ export function seatingDiagramFallback(question, request) {
   return normalizeVisual({type:'arrangement',layout:'circle',items,caption},question)
 }
 export function requestedDiagramFallback(question, request) {
-  return seatingDiagramFallback(question,request) ?? coordinateDiagramFallback(question,request)
+  return seatingDiagramFallback(question,request) ?? chordDiagramFallback(question,request) ?? coordinateDiagramFallback(question,request)
 }
 
 /** Resolve a stated turn in English, Hindi or mixed captions, including word numbers. */
@@ -497,4 +500,24 @@ export function reconcileSeatingVisual(question,visual){
   if(state&&state.items.every((item,k)=>item.label.toLowerCase()===names[k])&&names.length===7)return state
  }
  return baseline
+}
+
+/** Exact reviewed question only; never infer a different circle's lengths from a topic name. */
+export function chordDiagramFallback(question, request) {
+ if(!question||question.mode==='hint'||question.referenceStatus==='needs_review'||question.reference_status==='needs_review'||!requestsDiagram(request))return null
+ const stem=String(question.stem??'').replace(/\s+/g,' ').trim()
+ const reviewed=String.raw`In a circle with center C and radius \(6\sqrt{2}\) cm, PQ and SR are two parallel chords separated by one of the diameters. If \(\angle PQC=45^{\circ}\), and the ratio of the perpendicular distance of PQ and SR from C is 3:2, then the area, in sq. cm, of the quadrilateral PQRS is`
+ if(stem!==reviewed)return null
+ const x=Math.sqrt(56)
+ return normalizeVisual({type:'geometry',caption:'Parallel chords PQ and SR; PQRS is the trapezium',points:[{id:'C',x:0,y:0},{id:'P',x:-6,y:-6},{id:'Q',x:6,y:-6},{id:'M',x:0,y:-6},{id:'S',x:-x,y:4},{id:'R',x:x,y:4},{id:'N',x:0,y:4}],segments:[
+ {from:'P',to:'Q',label:'12 cm'},{from:'S',to:'R',label:'4√14 cm'},{from:'P',to:'S'},{from:'Q',to:'R'},
+ {from:'C',to:'M',label:'6 cm',dashed:true},{from:'C',to:'N',label:'4 cm',dashed:true},
+ {from:'M',to:'Q',label:'6 cm'},{from:'N',to:'R',label:'2√14 cm'},
+ {from:'C',to:'Q',label:'6√2 cm'},{from:'C',to:'R',label:'6√2 cm'}
+ ],circles:[{center:'C',radius:6*Math.sqrt(2)}],angles:[{a:'M',vertex:'Q',b:'C',label:'45°'},{a:'Q',vertex:'M',b:'C',label:'90°'},{a:'C',vertex:'N',b:'R',label:'90°'}]},question)
+}
+export function reconcileGeometryVisual(question,visual){
+ if(visual?.type!=='geometry'||visual.focus)return visual
+ const known=chordDiagramFallback(question,'diagram')
+ return known??visual
 }

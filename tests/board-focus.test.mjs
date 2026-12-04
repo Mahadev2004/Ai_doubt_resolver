@@ -20,3 +20,14 @@ test('recognize exact stop controls without intercepting ordinary academic phras
  for(const s of ['Stop.','Stop stop','Please stop','Wait','Ruk jao','Bas karo','रुक जाओ।','बस','स्टॉप'])assert.equal(isStopCommand(s),true,s)
  for(const s of ['How does the train stop?','Stop at the second step and explain why','What is the stopping distance?','बस का किराया','five','No'])assert.equal(isStopCommand(s),false,s)
 })
+
+test('stop and observed foreign-caption controls remain narrow',()=>{assert.equal(isStopCommand('Chup'),true);assert.equal(isStopCommand('चुप हो जाओ'),true);assert.equal(isStopCommand('Explain chup in Hindi'),false)})
+
+test('geometry fallback points at bare uppercase side names and named angles',()=>{
+ const g={type:'geometry',points:['C','M','Q','N','R'].map(id=>({id})),segments:[{from:'C',to:'M'},{from:'M',to:'Q'},{from:'C',to:'Q'},{from:'C',to:'N'},{from:'N',to:'R'}],circles:[],angles:[{a:'M',vertex:'Q',b:'C',label:'45°'}]}
+ assert.deepEqual(inferCaptionFocus(g,'Now CM is 6.'),{segments:[0]})
+ assert.deepEqual(inferCaptionFocus(g,'We find CN next.'),{segments:[3]})
+ assert.deepEqual(inferCaptionFocus(g,'Angle MQC is 45°.'),{angles:[0]})
+ assert.equal(inferCaptionFocus(g,'The unit is cm.'),null)
+ assert.deepEqual(normalizePointAt({labels:['MQC']},g),{angles:[0]})
+})

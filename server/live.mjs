@@ -6,7 +6,7 @@ import { assessTutorMessage } from './conduct.mjs';
 import { validActiveSeconds } from './tone.mjs';
 import { teachingStyleInstruction } from './teaching-style.mjs';
 import { normalizeMathTranscript } from '../src/lib/math-transcript.mjs';
-import { SHOW_VISUAL_DECLARATION, SHOW_VISUAL_KEYS, lastGeometryIn, logVisual, visualFence, visualTracker, requestedDiagramFallback, seatingTurnMention, verifiedSeatingState, reconcileSeatingVisual } from './visuals.mjs';
+import { SHOW_VISUAL_DECLARATION, SHOW_VISUAL_KEYS, lastGeometryIn, logVisual, visualFence, visualTracker, requestedDiagramFallback, seatingTurnMention, verifiedSeatingState, reconcileSeatingVisual, reconcileGeometryVisual, chordDiagramFallback } from './visuals.mjs';
 import { BOARD_INSTRUCTION, POINT_AT_DECLARATION, POINT_AT_KEYS, POINT_LIMITS, POINTABLE, lastVisualIn, normalizePointAt, pointableParts, inferCaptionFocus } from './board.mjs';
 import { isStopCommand, isUncertainForeignCaption } from './voice-controls.mjs';
 
@@ -67,6 +67,7 @@ export function parseClientMessage(raw, isBinary = false) {
   if (!plainObject(value)) throw new LiveInputError();
   if (value.type === 'stop' && exactKeys(value, ['type'])) return { type: 'stop' };
   if(value.type==='stop_reply'&&exactKeys(value,['type']))return {type:'stop_reply'};
+  if(value.type==='voice_diagnostic'&&exactKeys(value,['type','code','queuedMs'])&&['playback_backlog','invalid_audio','playback_exception','tab_hidden'].includes(value.code)&&Number.isSafeInteger(value.queuedMs)&&value.queuedMs>=0&&value.queuedMs<=180000)return {type:'voice_diagnostic',code:value.code,queuedMs:value.queuedMs};
   if (value.type === 'question_activity' && exactKeys(value, ['type', 'activeSeconds']) && validActiveSeconds(value.activeSeconds)) return { type: 'question_activity', activeSeconds: value.activeSeconds };
   if (value.type === 'text' && exactKeys(value, ['type', 'text']) && typeof value.text === 'string') {
     const text = value.text.trim();
@@ -280,7 +281,7 @@ function boardCue(visual, focus) {
     for(const i of focus.segments??[]){const s=segments[i];if(s)targets.push('line:'+s.from+':'+s.to)}
     for(const s of focus.extra??[]){segments.push({from:s.from,to:s.to,dashed:!s.solid});targets.push('line:'+s.from+':'+s.to)}
     next.segments=segments;
-    add('points','point');add('circles','circle');
+    add('points','point');add('circles','circle');add('angles','angle');
   }
   add('steps','step');add('marks','point');add('ranges','range');add('sets','set');add('regions','region');add('bars','bar');add('items','item');add('terms','term');
   for(const c of focus.cells??[])targets.push('cell:'+c.row+':'+c.col);
@@ -296,6 +297,7 @@ export function attachLiveSession(client, options) {
     getTeachingTone, initialActiveSeconds, onTranscript, onDone, upstreamFactory = (url, config) => new WebSocket(url, config),
   } = options;
   let upstream;
+  const startedAt=Date.now();let readyAt=null;let usageReports=0;let diagnosticCount=0;
   let closing = false;
   let closed = false;
   let ready = false;
@@ -321,7 +323,7 @@ export function attachLiveSession(client, options) {
   const historyTexts = Array.isArray(history) ? history.map(item => item?.text) : [];
   const visuals = visualTracker(lastGeometryIn(historyTexts));
   // The visual on the board: the one point_at lights up parts of (since 1.14.0).
-  let boardVisual = lastVisualIn(historyTexts);
+  let boardVisual = reconcileGeometryVisual(visualQuestion,lastVisualIn(historyTexts));
   let cancelledAssistantMath = [];
   let discardAssistant = false;
   let outputActive = false;
@@ -339,17 +341,17 @@ export function attachLiveSession(client, options) {
       const turn=seatingTurnMention(seatingTail);
       if(turn!==null&&turn!==lastSeatingTurn&&seatingTurnMention(delta)!==null){
         const state=verifiedSeatingState(visualQuestion,turn);
-        if(state){boardVisual=state;lastSeatingTurn=turn;lastFocusKey='';explicitPointed=false;captionTail='';sendClient({type:'guided_cue',id:'seating-state-'+turn+'-'+Date.now(),visual:state});logVisual('voice','state_update',{type:'arrangement'});}
+        if(state){boardVisual=state;lastSeatingTurn=turn;lastFocusKey='';explicitPointed=false;captionTail='';sendClient({type:'guided_cue',id:'seating-state-'+turn+'-'+Date.now(),visual:state,captionAligned:true});logVisual('voice','state_update',{type:'arrangement'});}
       }
     }
-    if(!boardVisual||visualQuestion?.mode==='hint'||explicitPointed||holdOutput||discardAssistant||autoCueCount>=24)return;
+    if(!boardVisual||visualQuestion?.mode==='hint'||holdOutput||discardAssistant||autoCueCount>=40)return;
     const focus=inferCaptionFocus(boardVisual,delta,captionTail);
     captionTail=(captionTail+delta).slice(-120);
     if(!focus)return;
-    const visual=boardCue(boardVisual,focus),key=JSON.stringify(visual.focusTargets);
+    const visual=boardCue(boardVisual,focus),key=JSON.stringify([...visual.focusTargets].sort());
     if(!visual.focusTargets?.length||key===lastFocusKey)return;
     lastFocusKey=key;
-    sendClient({type:'guided_cue',id:'caption-focus-'+(++autoCueCount)+'-'+Date.now(),visual});
+    sendClient({type:'guided_cue',id:'caption-focus-'+(++autoCueCount)+'-'+Date.now(),visual,captionAligned:true});
     logVisual('voice','caption_focus',{type:boardVisual.type});
   }
   let lastSeatingTurn=null, seatingTail='', uncertainCaption=false;
@@ -443,6 +445,7 @@ export function attachLiveSession(client, options) {
     if (finishPromise) return finishPromise;
     closing = true;
     ready = false;
+    try{console.info(JSON.stringify({event:'cly_voice_end',model,reason,errorCode:error?.code,elapsedMs:Date.now()-startedAt,readyMs:readyAt===null?0:Date.now()-readyAt,usageReports}))}catch{}
     clearTimeout(setupTimer); clearTimeout(sessionTimer);
     if (error) sendClient({ type: 'error', ...error });
     sendClient({ type: 'interrupted' });
@@ -524,6 +527,7 @@ export function attachLiveSession(client, options) {
           if (visualQuestion.mode === 'hint') throw new Error('hint_visual_restricted');
           const focus = normalizePointAt(args, boardVisual);
           explicitPointed=true;
+          lastFocusKey=JSON.stringify([...boardCue(boardVisual,focus).focusTargets].sort());
           // The panel lights this up when the audio queued before it has played: as the sentence starts.
           sendClient({ type: 'board', visual: boardVisual, focus });
           sendClient({ type: 'guided_cue', id: call.id, visual: boardCue(boardVisual, focus) });
@@ -546,10 +550,13 @@ export function attachLiveSession(client, options) {
           if (discardAssistant) throw new Error('interrupted');
           // Typed fields since 1.9.2; a single JSON string ("visual") is still accepted.
           spec = typeof args.visual === 'string' ? JSON.parse(args.visual) : args;
+          // A requested full geometry explanation stays on the complete geometry board.
+          if(spec?.type==='steps'&&boardVisual?.type==='geometry'&&chordDiagramFallback(visualQuestion,'diagram')){const verified=chordDiagramFallback(visualQuestion,'diagram');boardVisual=verified;sendClient({type:'guided_cue',id:call.id,visual:verified});response={id:call.id,name:VISUAL_TOOL_NAME,response:{displayed:true,parts:pointableParts(verified),note:'Keep the geometry visible and point at each step.',...currentTone()}};toolResults.set(call.id,{name:call.name,args:toolArgumentsKey(args),response});responses.push(response);continue;}
           // On the voice board a focus step lights up the pinned figure instead of drawing it again.
           if (spec?.type === 'focus' && !spec.targets?.length && visualQuestion.mode !== 'hint' && boardVisual?.type === 'geometry') {
             const focus = normalizePointAt({ segments: spec.segments ?? [], points: spec.points ?? [], ...(spec.note ? { note: spec.note } : {}) }, boardVisual);
             explicitPointed=true;
+            lastFocusKey=JSON.stringify([...boardCue(boardVisual,focus).focusTargets].sort());
             sendClient({ type: 'board', visual: boardVisual, focus });
           sendClient({ type: 'guided_cue', id: call.id, visual: boardCue(boardVisual, focus) });
             logVisual('voice', 'pointed', { type: 'geometry' });
@@ -560,7 +567,7 @@ export function attachLiveSession(client, options) {
           }
           const checked = visualQuestion.mode === 'hint' && spec?.type !== 'highlight' ? { reason: 'hint_visual_restricted' } : visuals.check(spec, visualQuestion);
           if (!checked.visual) throw new Error(checked.reason);
-          const visual = reconcileSeatingVisual(visualQuestion,checked.visual);
+          const visual = reconcileGeometryVisual(visualQuestion,reconcileSeatingVisual(visualQuestion,checked.visual));
           if(visual.type==='arrangement')lastSeatingTurn=seatingTurnMention(visual.caption);
           if(['geometry','arrangement','number_line','venn','bar_chart','ratio'].includes(visual.type))shownDiagram=true;
           logVisual('voice', 'shown', { type: spec.type });
@@ -575,7 +582,7 @@ export function attachLiveSession(client, options) {
           logVisual('voice', 'dropped', { type: spec?.type, reason: String(error?.message || 'invalid').slice(0, 60) });
           const recovered=ensureRequestedDiagram(spec?.type==='arrangement');
           const reason=String(error?.message||'invalid').slice(0,60);
-          response = { id: call.id, name: VISUAL_TOOL_NAME, response: recovered ? {displayed:true, ...currentTone(), parts:pointableParts(boardVisual), note:boardVisual.type==='arrangement'?'A validated circular seating diagram is visible: '+boardVisual.caption+'. Explain the positions and movements and point at the relevant chairs.':'A validated coordinate diagram is visible. Explain it using the given vertices.'} : { error: 'Visual rejected: '+reason+'. Retry with the correct fields. For arrangement, items must be an array of 2-12 chair entries, including empty chairs. Do not claim display success.' } };
+          response = { id: call.id, name: VISUAL_TOOL_NAME, response: recovered ? {displayed:true, ...currentTone(), parts:pointableParts(boardVisual), note:boardVisual.type==='arrangement'?'A validated circular seating diagram is visible: '+boardVisual.caption+'. Explain the positions and movements and point at the relevant chairs.':'A validated geometry diagram is visible. Explain it using the labelled vertices and values.'} : { error: 'Visual rejected: '+reason+'. Retry with the correct fields. For arrangement, items must be an array of 2-12 chair entries, including empty chairs. Do not claim display success.' } };
         }
         toolResults.set(call.id, { name: call.name, args: toolArgumentsKey(args), response });
         responses.push(response);
@@ -630,7 +637,8 @@ export function attachLiveSession(client, options) {
     if (event.usageMetadata) {
       const usage = event.usageMetadata;
       const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-      try { console.info(JSON.stringify({ event: 'cly_usage', surface: 'voice', promptTokens: count(usage.promptTokenCount), outputTokens: count(usage.responseTokenCount ?? usage.candidatesTokenCount), totalTokens: count(usage.totalTokenCount), cachedTokens: count(usage.cachedContentTokenCount) })) } catch {}
+      const details=value=>Array.isArray(value)?value.slice(0,12).flatMap(d=>['TEXT','AUDIO','IMAGE','VIDEO','DOCUMENT'].includes(d?.modality)&&count(d.tokenCount)!==undefined?[{modality:d.modality,tokens:d.tokenCount}]:[]):undefined;
+      try { console.info(JSON.stringify({ event: 'cly_usage', surface: 'voice', model, report:++usageReports, promptTokens: count(usage.promptTokenCount), outputTokens: count(usage.responseTokenCount ?? usage.candidatesTokenCount), totalTokens: count(usage.totalTokenCount), cachedTokens: count(usage.cachedContentTokenCount), thinkingTokens:count(usage.thoughtsTokenCount),toolUsePromptTokens:count(usage.toolUsePromptTokenCount),promptDetails:details(usage.promptTokensDetails),outputDetails:details(usage.responseTokensDetails??usage.candidatesTokensDetails),toolDetails:details(usage.toolUsePromptTokensDetails) })) } catch {}
     }
     if (Array.isArray(event.toolCallCancellation?.ids)) {
       const ids = event.toolCallCancellation.ids.filter(id => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(id)).slice(0, 48);
@@ -646,7 +654,7 @@ export function attachLiveSession(client, options) {
       if (ready) { void finish('duplicate_setup', safeLiveError()); return; }
       clearTimeout(setupTimer);
       if (setupData.turns.length) sendUpstream({ clientContent: { turns: setupData.turns, turnComplete: true } });
-      ready = true;
+      ready = true;readyAt=Date.now();
       sendClient({ type: 'ready', model: setupData.setup.model.replace(/^models\//, ''), voice });
     }
     if (!ready && (event.serverContent || event.toolCall)) {
@@ -670,6 +678,7 @@ export function attachLiveSession(client, options) {
       if(typeof content.outputTranscription?.text==='string'&&!holdOutput&&(!discardAssistant||content.interrupted)){
         if (!content.interrupted) outputActive = true;
         appendTranscript('ASSISTANT', content.outputTranscription.text);
+        if(!discardAssistant)ensureRequestedDiagram();
         captionPoint(content.outputTranscription.text);
       }
       if (!discardAssistant && !holdOutput && Array.isArray(content.modelTurn?.parts)) {
@@ -716,6 +725,7 @@ export function attachLiveSession(client, options) {
     catch { void finish('invalid_client_input', { code: 'LIVE_INVALID_INPUT', message: 'The voice message was not valid. Start voice again to continue.' }); return; }
     if (input.type === 'stop') { void finish('user_stop'); return; }
     if (!ready) { void finish('not_ready', { code: 'LIVE_NOT_READY', message: 'Wait until voice is connected before speaking or sending a message.' }); return; }
+    if(input.type==='voice_diagnostic'){if(diagnosticCount++<8)try{console.info(JSON.stringify({event:'cly_voice_client',code:input.code,queuedMs:input.queuedMs}))}catch{};return;}
     if(input.type==='stop_reply'){stopCurrentReply(true);return;}
     if (input.type === 'question_activity') {
       if (adaptiveTone) activeSeconds = input.activeSeconds;
@@ -810,7 +820,8 @@ export function attachLiveSession(client, options) {
       }
     });
     setupTimer = timer(() => { void finish('setup_timeout', { code: 'LIVE_SETUP_TIMEOUT', message: 'Gemini voice did not become ready in time. Check your key, model access and connection, then try again.' }); }, boundedDuration(options.setupTimeoutMs, 15000, 60000));
-    sessionTimer = timer(() => { void finish('session_limit'); }, boundedDuration(options.maxSessionMs, 180000, 600000));
+    // The host supplies its authenticated-session deadline and, later, any plan allowance. No fixed product duration.
+    if(Number.isFinite(options.maxSessionMs)&&options.maxSessionMs>0)sessionTimer=timer(()=>{void finish('session_limit');},Math.min(2147483647,Math.max(1,options.maxSessionMs)));
   } catch {
     void finish('configuration_failed', { code: 'LIVE_CONFIGURATION', message: 'Voice could not start with the server configuration. Check the configured model and voice.' });
   }

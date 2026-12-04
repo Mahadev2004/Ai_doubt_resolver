@@ -2,7 +2,7 @@ import { readGeminiFailure, logGeminiFailure } from './gemini-errors.mjs'
 import { buildTutorInstruction, boundedHistory, effectiveMode } from './policy.mjs'
 import { buildDashboardInstruction, mockDashboardReply } from './dashboard.mjs'
 import { latestExplanationFeedback } from './personalization.mjs'
-import { lastGeometryIn, sanitizeVisuals, coordinateDiagramFallback, visualFence } from './visuals.mjs'
+import { lastGeometryIn, sanitizeVisuals, requestedDiagramFallback, visualFence } from './visuals.mjs'
 import { identityReply, isIdentityQuestion } from './conduct.mjs'
 
 export class ProviderError extends Error {
@@ -134,7 +134,7 @@ export async function generateText(config, { question, dashboard, message, histo
         const hintOnly = effectiveMode(question ?? {}, mode) === 'hint'
         let result = sanitizeVisuals(answer, dashboard ? null : hintOnly ? { ...question, mode: 'hint' } : question, { previousGeometry: dashboard || hintOnly ? null : lastGeometryIn(history.map(item => item?.contentMarkdown ?? item?.text)) })
         if (!dashboard && !hintOnly && !result.includes('```cly-visual')) {
-          const fallback = coordinateDiagramFallback(question, message)
+          const fallback = requestedDiagramFallback(question, message)
           if (fallback) result = visualFence(fallback)+'\n\n'+result.replace(/(?:I(?: am|'m) unable to (?:display|show) (?:the |a )?(?:visual|diagram)(?: at the moment)?|I (?:cannot|can't) (?:display|show) (?:the |a )?(?:visual|diagram))[,.:]?\s*(?:but\s+)?/gi,'').trim()
         }
         const usage = payload?.usageMetadata ?? {}

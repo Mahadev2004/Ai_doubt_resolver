@@ -18,7 +18,8 @@ test('invalid PCM rates, lengths and payloads are rejected', () => {
 test('playback queue uses actual current time and rejects excessive backlog', () => {
   assert.equal(nextPlaybackTime(10, 8, 1), 10)
   assert.equal(nextPlaybackTime(10, 12, 1), 12)
-  assert.throws(() => nextPlaybackTime(0, 25, 6))
+  assert.equal(nextPlaybackTime(0, 25, 6),25)
+  assert.throws(() => nextPlaybackTime(0, 175, 6))
   assert.throws(() => nextPlaybackTime(0, 0, NaN))
 })
 test('voice tickets remain same-origin and on the authorized websocket path', () => {
@@ -185,7 +186,8 @@ test('malformed output audio stops playback and releases capture', async () => {
   await browser.start(); await browser.ready()
   await browser.emit({ type: 'audio', data: 'AA==', sampleRate: 24000 })
   assert.equal(browser.stops, 1)
-  assert.match(browser.errors[0], /play that audio/)
+  assert.match(browser.errors[0], /invalid audio/i)
+  assert.deepEqual(browser.sockets[0].sent.find(event=>event.type==='voice_diagnostic'),{type:'voice_diagnostic',code:'invalid_audio',queuedMs:0})
 })
 
 
@@ -256,4 +258,35 @@ test('stop current explanation clears local queue and ignores late audio without
  await b.emit(audio);assert.equal(b.sources.length,1)
  await b.emit({type:'reply_resumed'});await b.emit(audio);assert.equal(b.sources.length,2)
  }finally{b.instance.stop()}
+})
+
+test('long valid speech can queue past the old 30-second limit',async()=>{
+ const b=fakeBrowser();await b.start();await b.ready();
+ try{
+  const packet={type:'audio',data:encodePcm16(new Int16Array(24000).buffer),sampleRate:24000}
+  for(let i=0;i<31;i++)await b.emit(packet)
+  assert.equal(b.sources.length,31)
+  assert.equal(b.stops,0)
+  assert.equal(b.errors.length,0)
+ }finally{b.instance.stop()}
+})
+test('excessive playback backlog stops only the reply and records a diagnostic',async()=>{
+ const b=fakeBrowser();await b.start();await b.ready();
+ try{
+  b.instance.live.nextPlayAt=180
+  const packet={type:'audio',data:encodePcm16(new Int16Array(240).buffer),sampleRate:24000}
+  await b.emit(packet)
+  assert.equal(b.stops,0)
+  assert.equal(b.sockets[0].readyState,1)
+  assert.ok(b.sockets[0].sent.some(e=>e.type==='voice_diagnostic'&&e.code==='playback_backlog'))
+  assert.ok(b.sockets[0].sent.some(e=>e.type==='stop_reply'))
+  await b.emit({type:'reply_resumed'});await b.emit(packet)
+  assert.equal(b.sources.at(-1).started,true)
+ }finally{b.instance.stop()}
+})
+test('host session expiry reports completion and releases capture',async()=>{
+ const b=fakeBrowser();await b.start();await b.ready()
+ await b.emit({type:'closed',reason:'session_limit'})
+ assert.equal(b.stops,1)
+ assert.match(b.errors.at(-1),/Voice session completed/)
 })

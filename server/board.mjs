@@ -85,10 +85,25 @@ export function inferCaptionFocus(current,delta,prior=''){
   for(const m of source.matchAll(pattern)){if((m.index??0)+m[0].length<=before.length)continue;const i=seatNumber(m[1]);if(i>=1&&i<=current.items.length)labels.push('chair '+i)}
   for(const item of current.items){const person=occupant(item.label);if(named(person))labels.push(person)}
  }else if(current.type==='geometry'){
-  const points=[],segments=[]
+  const points=[],segments=[],angles=[]
   for(const p of current.points)if(seen('(?:\\b(?:point|vertex|angle)\\s+|(?:बिंदु|कोण)\\s*)'+literal(p.id)+'(?![\\p{L}\\p{N}])'))points.push(p.id)
-  for(const s of current.segments){const a=literal(s.from),b=literal(s.to);if(seen('(?:\\b(?:line|side|segment|diagonal)\\s+|(?:रेखा|भुजा|विकर्ण)\\s*)(?:'+a+'\\s*[-–]?\\s*'+b+'|'+b+'\\s*[-–]?\\s*'+a+')(?![\\p{L}\\p{N}])')||named(s.label))segments.push({from:s.from,to:s.to})}
-  if(points.length||segments.length){try{return normalizePointAt({points:points.slice(0,8),segments:segments.slice(0,6)},current)}catch{return null}}
+  for(const s of current.segments){
+   const a=literal(s.from),b=literal(s.to),pair='(?:'+a+'\\s*[-–]?\\s*'+b+'|'+b+'\\s*[-–]?\\s*'+a+')'
+   // Exact uppercase identifiers also occur without the word "segment"; do not match unit cm.
+   if(seen('(?:\\b(?:line|side|segment|diagonal|chord|radius|base|distance)\\s+|(?:रेखा|भुजा|विकर्ण)\\s*)'+pair+'(?![\\p{L}\\p{N}])')||seen('(?<![\\p{L}\\p{N}])'+pair+'(?![\\p{L}\\p{N}])','gu')||named(s.label))segments.push({from:s.from,to:s.to})
+  }
+  // Named polygons/triangles in captions: focus only edges present in the board.
+  for(const m of source.matchAll(/(?:triangle|त्रिभुज|ट्रायंगल|quadrilateral|trapezium|ट्रेपेज़ियम)\s+([A-Z]{3,4})(?![A-Z])/gu)){
+   if((m.index??0)+m[0].length<=before.length)continue
+   const ids=[...m[1]];if(!ids.every(id=>current.points.some(p=>p.id===id)))continue
+   for(const id of ids)if(!points.includes(id))points.push(id)
+   for(const s of current.segments)if(ids.includes(s.from)&&ids.includes(s.to))segments.push({from:s.from,to:s.to})
+  }
+  for(const [i,a] of (current.angles??[]).entries()){
+   const names=[a.a+a.vertex+a.b,a.b+a.vertex+a.a].map(literal).join('|')
+   if(seen('(?:angle\\s+|कोण\\s*|∠)(?:'+names+')(?![\\p{L}\\p{N}])')||named(a.label))angles.push(i)
+  }
+  if(points.length||segments.length||angles.length){try{const focus=points.length||segments.length?normalizePointAt({points:[...new Set(points)].slice(0,8),segments:segments.slice(0,6)},current):{};return {...focus,...(angles.length?{angles}:{})}}catch{return null}}
   return null
  }else for(const name of pointableParts(current))if(named(name))labels.push(name)
  if(!labels.length)return null
@@ -126,6 +141,7 @@ export function normalizePointAt(spec, current) {
       current.points.forEach(point => { if (named(point.id) || named(point.label)) add('points', point.id) })
       current.segments.forEach((segment, i) => { if (named(segment.label) || named(segment.from + segment.to) || named(segment.to + segment.from)) add('segments', i) })
       current.circles.forEach((circle, i) => { if (named(circle.label)) add('circles', i) })
+      ;(current.angles??[]).forEach((angle,i)=>{if(named(angle.label)||named(angle.a+angle.vertex+angle.b)||named(angle.b+angle.vertex+angle.a))add('angles',i)})
       break
     }
     case 'steps':
@@ -183,7 +199,7 @@ function onDrawnSide(figure, from, to) {
 export function pointableParts(current) {
   if (!plain(current)) return []
   const names = {
-    geometry: () => [...current.points.map(point => point.id), ...current.segments.map(segment => segment.from + segment.to), ...current.segments.map(segment => segment.label).filter(Boolean)],
+    geometry: () => [...current.points.map(point => point.id), ...current.segments.map(segment => segment.from + segment.to), ...current.segments.map(segment => segment.label).filter(Boolean),...(current.angles??[]).map(a=>a.a+a.vertex+a.b)],
     steps: () => current.steps.map((item, i) => `step ${i + 1}`),
     number_line: () => [...current.points.map(point => point.label ?? fmtNumber(point.value)), ...current.ranges.map(range => range.label).filter(Boolean)],
     venn: () => [...current.sets, ...current.regions.map(region => region.value)],
@@ -220,4 +236,4 @@ export const BOARD_INSTRUCTION = `THE BOARD: the last visual you show stays pinn
 - figure: segments (from, to) and points (ids), or labels (a side's label such as "8 cm"); a line not drawn yet (an altitude, a diagonal) appears dashed.
 - steps, arrangement or equation: step (1-based number); other visuals: labels (the exact label, set name, bar label, column name or cell text) or cells (zero-based row and col).
 - note: optional, a few words on what this part shows, such as "BD = 7, half of BC".
-Point at one thing per sentence, in the order you talk about it, and keep talking without pausing or announcing it. In voice use point_at instead of a focus visual for a figure that is already on the board; call show_visual only for a new visual. A diagram alone is not an illustrated explanation. Point at each spoken step, not just the end. For seating use step 1 through the chair count or labels such as Chair 5 or Bashir. When seating changes show a complete arrangement containing every person, including the mover. If point_at reports an error retry with a simpler known part.`
+Point at one thing per sentence, in the order you talk about it, and keep talking without pausing or announcing it. In voice use point_at instead of a focus visual for a figure that is already on the board; call show_visual only for a new visual. A diagram alone is not an illustrated explanation. Once on the board, always point at each spoken step, including a full solution in one answer. Speak each focused sentence before calling point_at for the next; never send every focus at once. Use angle names such as MQC as labels. Keep the complete figure, vertex names and values visible; do not replace it with a calculation-only card. For seating use step 1 through the chair count or labels such as Chair 5 or Bashir. When seating changes show a complete arrangement containing every person, including the mover. If point_at reports an error retry with a simpler known part.`
