@@ -148,6 +148,10 @@ export class ClyVoiceSession {
           this.providerFinished=true
           this.guided.complete(live.nextPlayAt)
           if (!live.sources.size) this.callbacks.onState('listening')
+        } else if (message.type === 'notice' && message.code === 'VOICE_IDLE') {
+          // The server ends a quiet session soon; anything said or typed keeps it open.
+          if (typeof message.message === 'string') this.callbacks.onError(message.message.slice(0, 500))
+          return
         } else if (message.type === 'notice' && message.code === 'CONVERSATION_BOUNDARY') {
           // Authored tutor guidance for a rejected typed message; capture and
           // the session remain available for a genuine follow-up.
@@ -157,7 +161,7 @@ export class ClyVoiceSession {
         } else if (message.type === 'error') {
           this.fail(typeof message.message === 'string' ? message.message.slice(0, 500) : 'Cly voice stopped. Please try again.')
           return
-        } else if (message.type === 'closed') { if(message.reason==='session_limit')this.callbacks.onError('Voice session completed. Tap Talk to Cly to continue.');else if(message.reason==='session_refresh')this.callbacks.onError('Voice connection refreshed by the provider. Tap Talk to Cly to continue.');this.stop(); return }
+        } else if (message.type === 'closed') { if(message.reason==='session_limit')this.callbacks.onError('Voice session completed. Tap Talk to Cly to continue.');else if(message.reason==='idle')this.callbacks.onError('Voice paused after a quiet stretch. Tap Talk to Cly to continue.');else if(message.reason==='session_refresh')this.callbacks.onError('Voice connection refreshed by the provider. Tap Talk to Cly to continue.');this.stop(); return }
         this.callbacks.onEvent(message)
       }
     } catch (error) {

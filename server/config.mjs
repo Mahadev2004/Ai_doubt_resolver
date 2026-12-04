@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { TEACHING_STYLES, normalizeTeachingStyle } from './teaching-style.mjs'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export const VERSION = '1.15.0'
+export const VERSION = '1.16.1'
 export const DEFAULT_VOICE = 'Achernar'
 export const VOICES = Object.freeze([DEFAULT_VOICE, 'Charon', 'Kore'])
 
@@ -71,6 +71,7 @@ export function loadConfig(env = process.env, root = ROOT) {
     siteSecret, secureCookie: publicOrigin.startsWith('https://'),
     databasePath: resolve(root, env.CLY_DB_PATH || 'runtime/cly.sqlite'),
     textTimeoutMs: integer(env.CLY_TEXT_TIMEOUT_MS, 60000, 1000, 120000, 'CLY_TEXT_TIMEOUT_MS'),
+    voiceIdleMs: (idle => idle && Math.max(30, idle) * 1000)(integer(env.CLY_VOICE_IDLE_SECONDS, 90, 0, 3600, 'CLY_VOICE_IDLE_SECONDS')) || null,
     voiceMaxMs: integer(env.CLY_VOICE_MAX_SECONDS, 0, 0, 28800, 'CLY_VOICE_MAX_SECONDS') * 1000 || null,
   })
 }

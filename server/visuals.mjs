@@ -91,7 +91,9 @@ const NORMALIZERS = {
     // Regions naming an unknown set or carrying no value are skipped, not fatal.
     const regions = list(spec.regions ?? [], 0, 8).flatMap(region => {
       if (!plain(region) || !Array.isArray(region.sets) || !region.sets.length) return []
-      const members = [...new Set(region.sets.map(name => sets.findIndex(set => set.toLowerCase() === key(name))))].sort()
+      // A set by name (model input) or by index (an already validated region, validated again).
+      const member = name => Number.isInteger(name) ? (name >= 0 && name < sets.length ? name : -1) : sets.findIndex(set => set.toLowerCase() === key(name))
+      const members = [...new Set(region.sets.map(member))].sort()
       const value = text(region.value ?? region.label, VISUAL_LIMITS.label)
       return members.includes(-1) || members.length > sets.length || value === undefined ? [] : [{ sets: members, value }]
     })
@@ -147,7 +149,13 @@ const NORMALIZERS = {
     const raw = list(spec.points, 2, 10).map(point => ({ id: text(point.id ?? point.label, 6, { required: true }), x: number(point.x), y: number(point.y), ...(label(point.label) && label(point.label) !== text(point.id, 6) ? { label: label(point.label) } : {}) }))
     const ids = new Set(raw.map(point => point.id))
     if (ids.size !== raw.length) throw new TypeError('Duplicate point.')
-    const known = id => { const value = text(id, 6, { required: true }); if (!ids.has(value)) throw new TypeError('Unknown point.'); return value }
+    // A point named in another case ("a" for "A") resolves when that is unambiguous. A side,
+    // angle or circle naming a point that does not exist is dropped instead of the whole figure.
+    const lower = new Map()
+    for (const id of ids) lower.set(id.toLowerCase(), lower.has(id.toLowerCase()) ? null : id)
+    const resolve = id => { const value = text(id, 6); if (!value) return null; return ids.has(value) ? value : lower.get(value.toLowerCase()) ?? null }
+    let droppedParts = 0
+    const kept = (items, build) => items.flatMap(item => { const built = plain(item) ? build(item) : null; if (!built) droppedParts += 1; return built ? [built] : [] })
     // Points may use any units (for example real lengths); they are fitted into the sketch box.
     const xs = raw.map(point => point.x); const ys = raw.map(point => point.y)
     const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys))
@@ -159,12 +167,26 @@ const NORMALIZERS = {
     const offsetY = 10 + (80 - (Math.max(...ys) - top) * scale) / 2
     const round = value => Math.round(value * 10) / 10
     const points = raw.map(point => ({ ...point, x: round(offsetX + (point.x - left) * scale), y: round(offsetY + (point.y - top) * scale) }))
-    return {
-      type: 'geometry', points,
-      segments: list(spec.segments ?? [], 0, 15).map(segment => ({ from: known(segment.from), to: known(segment.to), ...(label(segment.label) ? { label: label(segment.label) } : {}), ...(segment.dashed ? { dashed: true } : {}) })),
-      ...(spec.angles === undefined ? {} : { angles: list(spec.angles, 0, 8).map(a=>({a:known(a.a),vertex:known(a.vertex),b:known(a.b),...(label(a.label)?{label:label(a.label)}:{})})).filter(a=>new Set([a.a,a.vertex,a.b]).size===3) }),
-      circles: list(spec.circles ?? [], 0, 3).map(circle => { const radius = round(number(circle.radius) * scale); if (radius <= 0) throw new TypeError('Invalid radius.'); return { center: known(circle.center), radius: Math.min(radius, 60), ...(label(circle.label) ? { label: label(circle.label) } : {}) } }),
-    }
+    const rawSegments = list(spec.segments ?? [], 0, 15)
+    const rawCircles = list(spec.circles ?? [], 0, 3)
+    const segments = kept(rawSegments, segment => {
+      const from = resolve(segment.from); const to = resolve(segment.to)
+      return from && to && from !== to ? { from, to, ...(label(segment.label) ? { label: label(segment.label) } : {}), ...(segment.dashed ? { dashed: true } : {}) } : null
+    })
+    const angles = spec.angles === undefined ? undefined : kept(list(spec.angles, 0, 8), a => {
+      const ends = [resolve(a.a), resolve(a.vertex), resolve(a.b)]
+      return ends.every(Boolean) && new Set(ends).size === 3 ? { a: ends[0], vertex: ends[1], b: ends[2], ...(label(a.label) ? { label: label(a.label) } : {}) } : null
+    })
+    const circles = kept(rawCircles, circle => {
+      const center = resolve(circle.center)
+      const radius = round(number(circle.radius) * scale)
+      if (radius <= 0) throw new TypeError('Invalid radius.')
+      return center ? { center, radius: Math.min(radius, 60), ...(label(circle.label) ? { label: label(circle.label) } : {}) } : null
+    })
+    // Nothing left to draw but dots: the figure was not understood, so it is not shown.
+    if ((rawSegments.length || rawCircles.length) && !segments.length && !circles.length) throw new TypeError('Unknown point.')
+    if (droppedParts) logVisual('check', 'repaired', { type: 'geometry', reason: `dropped ${droppedParts} part(s) naming unknown points` })
+    return { type: 'geometry', points, segments, ...(angles === undefined ? {} : { angles }), circles }
   },
   /**
    * A step of a figure already shown: the same sketch again with the sides and points this step
@@ -245,8 +267,10 @@ function guidedTargets(value, valid, field = 'targets') {
 }
 function decorateGuided(v, spec) {
   const valid = visualTargetIds(v)
-  const targets = guidedTargets(spec.targets, valid)
-  const hiddenTargets = guidedTargets(spec.hide, valid, 'hide')
+  // targets/hide from the model, or focusTargets/hiddenTargets of a visual validated before:
+  // validating a saved or signed visual again must keep what it lights and what it still hides.
+  const targets = guidedTargets(spec.targets ?? spec.focusTargets, valid)
+  const hiddenTargets = guidedTargets(spec.hide ?? spec.hiddenTargets, valid, 'hide')
   return {...v, ...(targets.length?{focusTargets:targets}:{}), ...(hiddenTargets.length?{hiddenTargets}:{} )}
 }
 
@@ -344,29 +368,29 @@ const WHEN = `Draw a diagram when the learner requests a visual explanation; oth
 - For a requested visual in other questions, choose a useful diagram or a 2 to 6-step flow. Do not replace an existing geometry sketch with a list of steps merely because a full solution is requested.
 - Sets: venn; inequalities: number_line; comparisons: bar_chart. DILR assignments or comparisons: table (unknown cells "?"); seating/order: arrangement; mixtures, fractions and percentages: ratio (actual part quantities, consistent units); substitution and cancellation: equation (highlight the exact expression). A later visual can show only the updated step. Do not use a diagram if a simple sentence suffices.
 - When the point depends on particular words of the question, passage or an option (a condition in the stem, an RC line, a DILR clue, why an option fails): highlight those exact words, copied character for character.
-- A request for a visual is a hard priority, even if brief or repeated: diagram, sketch, figure, graph, draw, visual, डायग्राम, डाइग्राम, चित्र, आकृति, ग्राफ, नक्शा, diagram dikhao, diagram ke saath samjhao, bana ke samjhao, figure se samjhao. Recognize Hindi, Roman Hinglish, mixed scripts and speech-recognition variants. In voice call show_visual BEFORE any spoken explanation; if it fails, retry once with a simpler valid diagram. Never merely paraphrase the question or claim a diagram is visible without tool success. For a repeated request show the board again even if the diagram was shown earlier. Hint-only limits still apply.
+- A request for a visual is a hard priority, even if brief or repeated: diagram, sketch, figure, graph, draw, visual, डायग्राम, डाइग्राम, चित्र, आकृति, ग्राफ, नक्शा, diagram dikhao, diagram ke saath samjhao, bana ke samjhao, figure se samjhao. Recognize Hindi, Roman Hinglish, mixed scripts and speech-recognition variants. In voice call show_visual BEFORE any spoken explanation. Never merely paraphrase the question or claim a diagram is visible without tool success. For a repeated request show the board again even if the diagram was shown earlier. Hint-only limits still apply.
 Skip visuals only for a short reply that does not need one, such as a one-line clarification. Do not describe the visual's data in words; explain what it shows. In hint mode, a visual may point to where to look but must not show the answer or later steps.`
 
 /** Prompt rules for visuals; text replies embed blocks, voice calls show_visual. */
 export function visualInstruction({ voice = false } = {}) {
   return voice
-    ? `VISUALS:\n${WHEN}\nTo show one, call show_visual as a real function call with "type" and that type's fields. Call it before you speak the part it illustrates: the figure before your first sentence about the solution, and each focus just before its step. Never speak or write the function name, its arguments or JSON. Keep talking naturally while it is shown; if it reports an error on an explicit visual request, retry once with a simpler valid visual before explaining; otherwise carry on without it.\n${VOICE_FIELDS}`
+    ? `VISUALS:\n${WHEN}\nTo show one, call show_visual as a real function call with "type" and that type's fields. Call it before you speak the part it illustrates: the figure before your first sentence about the solution, and each focus just before its step. Never speak or write the function name, its arguments or JSON. Keep talking naturally while it is shown; if it reports an error on an explicit request, retry once with a simpler valid visual, otherwise carry on without it.\n${VOICE_FIELDS}`
     : `VISUALS:\n${WHEN}\nTo add one, put a fenced block in the answer string on its own lines: three backticks followed by ${VISUAL_FENCE}, a newline, one JSON object, a newline and three closing backticks. Escape it correctly inside the JSON answer.\n${SHAPES}`
 }
 
-const VOICE_FIELDS = `show_visual fields by type:
-- highlight: target ("question", "passage" or "option"), option (letter, only for an option), quote (exact words from that text), note (optional).
+const VOICE_FIELDS = `show_visual fields by type (every type may add a short caption):
+- highlight: target ("question", "passage" or "option"), option (its letter), quote (exact words), note.
 - steps: steps (2 to 6 short strings).
-- number_line: points (each value and label), ranges (each from, to, label), optional min and max.
-- venn: sets (2 or 3 names), regions (each sets: the names it belongs to, and value), outside (optional).
-- bar_chart: bars (each label and value), unit (optional).
-- geometry: points (each id, x, y; real lengths are fine, the sketch is fitted automatically; y grows downward), segments (each from, to, label), circles (each center, radius, label), angles (each a, vertex, b, label; use the actual angle value). Label lengths with math symbols, e.g. 6√2 or \\sqrt{14}, and retain the vertex ID. Include all essential figure edges.
-- table: columns (names), rows (arrays of cell strings), active (zero-based row and col).
-- arrangement: layout ("row" or "circle"), items (an array of 2 to 12 objects, each with label and optional active boolean). For seven chairs use exactly seven entries ordered clockwise, including empty seats; e.g. {"type":"arrangement","layout":"circle","items":[{"label":"Empty"},{"label":"Davies"},{"label":"Empty"},{"label":"Bashir"},{"label":"Empty"},{"label":"Aslam"},{"label":"Chhavi"}]}. Never omit items, put the entire list in a single label, or omit a person who moved. Use an actual arrangement rather than replacing a requested circle with a table.
-- ratio: groups (label, parts each label and nonnegative value), unit.
-- equation: terms (label and active boolean, literal mathematical fragments).
-- focus: segments (each from, to: the sides this step uses), points (each id), note (what this step does, one short line). It redraws the last figure with those highlighted.
-Every type may have a short caption. For guided delivery, targets is an array of exact element IDs to highlight. Use type focus with targets and optional reveal to update the last visual without drawing another. IDs: geometry point:A, line:A:B, circle:0; steps step:0; number line point:0 or range:0; venn set:0 or region:0 or outside; bar bar:0; table cell:0:1; arrangement item:0; ratio part:0:1; equation term:0; highlight quote. Indices are zero-based. A base visual may use hide for answer elements to reveal progressively (never hide given data). Call focus immediately BEFORE speaking the corresponding step, one short phrase or step per focus. Do not call future focus steps in a batch. Explicit diagram requests require a spoken explanation as well.`
+- number_line: points (value, label), ranges (from, to, label), min, max.
+- venn: sets (2 or 3 names), regions (sets it belongs to, value), outside.
+- bar_chart: bars (label, value), unit.
+- geometry: points (id, x, y; real lengths are fine, the sketch is fitted; y grows downward), segments (from, to, label), circles (center, radius, label), angles (a, vertex, b, label with the actual value). Label lengths with math symbols such as 6√2, keep vertex ids, include every essential edge.
+- table: columns, rows (arrays of cell strings), active (zero-based row, col).
+- arrangement: layout ("row" or "circle"), items (2 to 12 objects with label and optional active). Seven chairs means exactly seven entries clockwise including empty seats, e.g. {"type":"arrangement","layout":"circle","items":[{"label":"Empty"},{"label":"Davies"},{"label":"Empty"},{"label":"Bashir"},{"label":"Empty"},{"label":"Aslam"},{"label":"Chhavi"}]}. Never omit an item or a person who moved, never put the whole list in one label, and never swap a requested circle for a table.
+- ratio: groups (label, parts with label and nonnegative value), unit.
+- equation: terms (label, active; literal mathematical fragments).
+- focus: segments (from, to), points (id), note: redraws the last figure with this step's sides and points highlighted.
+A base visual may add targets, element IDs to light first (point:A, line:A:B, circle:0, step:0, point:0 or range:0 on a number line, set:0, region:0, bar:0, cell:0:1, item:0, part:0:1, term:0, quote; zero-based), and hide, answer elements to reveal later (never given data). A diagram request still needs a spoken explanation.`
 
 const STRING = { type: 'STRING' }
 const NUMBER = { type: 'NUMBER' }
@@ -443,81 +467,8 @@ export function coordinateDiagramFallback(question, request) {
   return normalizeVisual(spec,question);
 }
 
-/** Only the independently checked CAT 2025 seating set, with its exact reviewed context.
- * Never use these positions for other seating problems or for hints.
- * Each state is in the order Aslam, Bashir, Chhavi, Davies; the two paths
- * differ only at turn 7. All states were enumerated using the first-empty rule.
+/**
+ * Diagrams checked by a person for one question now travel with that question as data
+ * (`reviewedVisuals`, see server/reviewed-visuals.mjs). The coordinate sketch above is derived
+ * from the question's own numbers, so it works for any question of that form.
  */
-const REVIEWED_SEATING_CONTEXT = "A round table has seven chairs around it. The chairs are numbered 1 through 7 in a clockwise direction. Four friends, Aslam, Bashir, Chhavi, and Davies, sit on four of the chairs. In the starting position, Aslam and Chhavi are sitting next to each other, while for Bashir as well as Davies, there are empty chairs on either side of the chairs that are sitting on. The friends take turns moving either clockwise or counter clockwise from their chair. The friend who has to move in a turn occupies the first empty chair in whichever direction (s)he chooses to move. Aslam moves first (Turn 1), followed by Bashir, Chhavi, and Davies (Turns 2, 3, and 4, respectively). Then Aslam moves again followed by Bashir, and Chhavi (Turns 5, 6, and 7, respectively). The following information is known. 1. The four friends occupy adjacent chairs only at the end of Turn 2 and Turn 6. 2. Davies occupies Chair 2 after Turn 1 and Chair 4 after Turn 5, and Chhavi occupies Chair 7 after Turn 2"
-const REVIEWED_SEATING_STEMS = {"What is the number of the chair initially occupied by Bashir?":0,"Who sits on the chair numbered 4 at the end of Turn 3?":3,"Which of the chairs are occupied at the end of Turn 6?":6,"Which of the following BEST describes the friends sitting on chairs adjacent to the one occupied by Bashir at the end of Turn 7?":7}
-const REVIEWED_SEATING_STATES = [[6,4,7,2],[1,4,7,2],[1,3,7,2],[1,3,6,2],[1,3,6,4],[7,3,6,4],[7,5,6,4],[7,5,3,4]]
-const cleanSeatingText = value => String(value??'').replace(/\s+/g,' ').trim()
-export function seatingDiagramFallback(question, request) {
-  if (!question || question.mode==='hint' || question.referenceStatus==='needs_review' || question.reference_status==='needs_review' || !requestsDiagram(request)) return null
-  if (cleanSeatingText(question.context)!==REVIEWED_SEATING_CONTEXT) return null
-  const defaultTurn=REVIEWED_SEATING_STEMS[cleanSeatingText(question.stem)]
-  if(!Number.isInteger(defaultTurn))return null
-  const asked=String(request).normalize('NFKC').toLowerCase().replace(/[०-९]/g,d=>String(d.charCodeAt(0)-0x966))
-  const named=asked.match(/(?:\bturn\s*|टर्न\s*)([0-7])\b/u)
-  const word=asked.match(/\bturn\s+(zero|one|two|three|four|five|six|seven)\b/u)
-  const start=/\b(?:initial|starting|start)\b|शुरुआत|प्रारंभ|शुरू/iu.test(asked)
-  const turn=named?Number(named[1]):word?['zero','one','two','three','four','five','six','seven'].indexOf(word[1]):start?0:defaultTurn
-  const positions=[...REVIEWED_SEATING_STATES[turn]]
-  if(turn===7&&/\bclockwise\b|chair\s*(?:1|one)\b/i.test(asked)&&!/counter[ -]?clockwise/i.test(asked))positions[2]=1
-  const names=['Aslam','Bashir','Chhavi','Davies']
-  const items=Array.from({length:7},(_,i)=>({label:names[positions.indexOf(i+1)]??'Empty'}))
-  const caption=turn===0?'Starting positions':turn===7?'One valid Turn 7 arrangement; Chhavi can also occupy Chair '+(positions[2]===3?1:3):'Positions at the end of Turn '+turn
-  return normalizeVisual({type:'arrangement',layout:'circle',items,caption},question)
-}
-export function requestedDiagramFallback(question, request) {
-  return seatingDiagramFallback(question,request) ?? chordDiagramFallback(question,request) ?? coordinateDiagramFallback(question,request)
-}
-
-/** Resolve a stated turn in English, Hindi or mixed captions, including word numbers. */
-export function seatingTurnMention(value){
- const s=String(value??'').normalize('NFKC').toLowerCase().replace(/[०-९]/g,d=>String(d.charCodeAt(0)-0x966))
- const m=[...s.matchAll(/(?:\bturn\s*|टर्न\s*)([0-7]|zero|one|two|three|four|five|six|seven|एक|दो|तीन|चार|पाँच|पांच|छह|सात)(?![\p{L}\p{N}\p{M}])/giu)].at(-1)
- if(m){const n=m[1];if(/^\d$/.test(n))return Number(n);const en=['zero','one','two','three','four','five','six','seven'].indexOf(n);if(en>=0)return en;return ['','एक','दो','तीन','चार','पाँच','छह','सात'].indexOf(n==='पांच'?'पाँच':n)}
- if(/\b(?:initial|starting)\b|शुरुआत|प्रारंभ/iu.test(s))return 0
- return null
-}
-export function verifiedSeatingState(question, turn, alternate=false){
- if(!Number.isInteger(turn)||turn<0||turn>7)return null
- return seatingDiagramFallback(question,'diagram turn '+turn+(alternate?' clockwise':''))
-}
-/** For the exact reviewed set, prevent a model-supplied circular board from inventing a state. */
-export function reconcileSeatingVisual(question,visual){
- if(visual?.type!=='arrangement'||visual.layout!=='circle')return visual
- const turn=seatingTurnMention(visual.caption)
- const verified=verifiedSeatingState(question,turn)
- if(verified)return {...verified,...(visual.focusTargets?.length?{focusTargets:visual.focusTargets}:{} )}
- // Unlabelled state: accept only a complete verified arrangement; otherwise use the question's relevant state.
- const baseline=seatingDiagramFallback(question,'diagram')
- if(!baseline)return visual
- const names=visual.items.map(i=>String(i.label).replace(/^\d+\s*\(([^)]+)\)$/u,'$1').trim().toLowerCase())
- for(let i=0;i<=7;i++)for(const alt of i===7?[false,true]:[false]){
-  const state=verifiedSeatingState(question,i,alt)
-  if(state&&state.items.every((item,k)=>item.label.toLowerCase()===names[k])&&names.length===7)return state
- }
- return baseline
-}
-
-/** Exact reviewed question only; never infer a different circle's lengths from a topic name. */
-export function chordDiagramFallback(question, request) {
- if(!question||question.mode==='hint'||question.referenceStatus==='needs_review'||question.reference_status==='needs_review'||!requestsDiagram(request))return null
- const stem=String(question.stem??'').replace(/\s+/g,' ').trim()
- const reviewed=String.raw`In a circle with center C and radius \(6\sqrt{2}\) cm, PQ and SR are two parallel chords separated by one of the diameters. If \(\angle PQC=45^{\circ}\), and the ratio of the perpendicular distance of PQ and SR from C is 3:2, then the area, in sq. cm, of the quadrilateral PQRS is`
- if(stem!==reviewed)return null
- const x=Math.sqrt(56)
- return normalizeVisual({type:'geometry',caption:'Parallel chords PQ and SR; PQRS is the trapezium',points:[{id:'C',x:0,y:0},{id:'P',x:-6,y:-6},{id:'Q',x:6,y:-6},{id:'M',x:0,y:-6},{id:'S',x:-x,y:4},{id:'R',x:x,y:4},{id:'N',x:0,y:4}],segments:[
- {from:'P',to:'Q',label:'12 cm'},{from:'S',to:'R',label:'4√14 cm'},{from:'P',to:'S'},{from:'Q',to:'R'},
- {from:'C',to:'M',label:'6 cm',dashed:true},{from:'C',to:'N',label:'4 cm',dashed:true},
- {from:'M',to:'Q',label:'6 cm'},{from:'N',to:'R',label:'2√14 cm'},
- {from:'C',to:'Q',label:'6√2 cm'},{from:'C',to:'R',label:'6√2 cm'}
- ],circles:[{center:'C',radius:6*Math.sqrt(2)}],angles:[{a:'M',vertex:'Q',b:'C',label:'45°'},{a:'Q',vertex:'M',b:'C',label:'90°'},{a:'C',vertex:'N',b:'R',label:'90°'}]},question)
-}
-export function reconcileGeometryVisual(question,visual){
- if(visual?.type!=='geometry'||visual.focus)return visual
- const known=chordDiagramFallback(question,'diagram')
- return known??visual
-}

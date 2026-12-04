@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { normalizeDashboardContext, normalizeResumeRequest } from './dashboard.mjs';
+import { normalizeReviewedVisuals, reviewedVisualsFor } from './reviewed-visuals.mjs';
 
 export const SITE_TOKEN_LIMITS = Object.freeze({
   lifetimeSeconds: 120,
@@ -16,12 +17,12 @@ function plainObject(value) {
 
 export function safeId(value, maximum = 256) {
   return typeof value === 'string' && value.length > 0 && value.length <= maximum
-    && value === value.trim() && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
+    && value === value.trim() && !/[\x00-\x1f\x7f-\x9f]/u.test(value);
 }
 
 function boundedString(value, maximum, { empty = false } = {}) {
   if (typeof value !== 'string' || value.length > maximum || (!empty && !value.trim())
-    || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(value)) {
+    || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u.test(value)) {
     throw new TypeError('Invalid text field.');
   }
   return value.trim();
@@ -165,6 +166,10 @@ export function normalizeQuestion(input) {
         ? stringList(input.alternate_method)
         : boundedString(input.alternate_method, 6_000);
     }
+    // Diagrams a person checked for this question (see server/reviewed-visuals.mjs). Explanation
+    // mode only: a reviewed seating state can itself be the answer.
+    const reviewed = normalizeReviewedVisuals(input.reviewedVisuals ?? input.reviewed_visuals ?? reviewedVisualsFor(input), result);
+    if (reviewed) result.reviewedVisuals = reviewed;
   }
   if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 48 * 1024) throw new TypeError('Question reference is too large.');
   return result;
@@ -179,7 +184,7 @@ function validSecret(secret) {
 export function validateSitePayload(payload, { now = Math.floor(Date.now() / 1000) } = {}) {
   if (!plainObject(payload) || !Number.isFinite(now) || !safeId(payload.sub, 128)) throw new TypeError('Invalid site session.');
   const name = boundedString(payload.name, 80);
-  if (/[\u0000-\u001f\u007f-\u009f]/u.test(name)) throw new TypeError('Invalid display name.');
+  if (/[\x00-\x1f\x7f-\x9f]/u.test(name)) throw new TypeError('Invalid display name.');
   if (!Number.isSafeInteger(payload.iat) || !Number.isSafeInteger(payload.exp)
     || payload.exp <= payload.iat || payload.exp - payload.iat > SITE_TOKEN_LIMITS.lifetimeSeconds
     || payload.iat > now + SITE_TOKEN_LIMITS.futureSkewSeconds || payload.exp <= now

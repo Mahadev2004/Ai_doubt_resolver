@@ -6,11 +6,26 @@ import { assessTutorMessage } from './conduct.mjs';
 import { validActiveSeconds } from './tone.mjs';
 import { teachingStyleInstruction } from './teaching-style.mjs';
 import { normalizeMathTranscript } from '../src/lib/math-transcript.mjs';
-import { SHOW_VISUAL_DECLARATION, SHOW_VISUAL_KEYS, lastGeometryIn, logVisual, visualFence, visualTracker, requestedDiagramFallback, seatingTurnMention, verifiedSeatingState, reconcileSeatingVisual, reconcileGeometryVisual, chordDiagramFallback } from './visuals.mjs';
-import { BOARD_INSTRUCTION, POINT_AT_DECLARATION, POINT_AT_KEYS, POINT_LIMITS, POINTABLE, lastVisualIn, normalizePointAt, pointableParts, inferCaptionFocus } from './board.mjs';
+import { SHOW_VISUAL_DECLARATION, SHOW_VISUAL_KEYS, lastGeometryIn, logVisual, visualFence, visualTracker } from './visuals.mjs';
+import { BOARD_INSTRUCTION, POINT_AT_DECLARATION, POINT_AT_KEYS, POINT_LIMITS } from './board.mjs';
+import { createBoardSession } from './board-session.mjs';
 import { isStopCommand, isUncertainForeignCaption } from './voice-controls.mjs';
 
 // Original Cly implementation of the public Gemini Live protocol. No Mark code.
+/**
+ * Microphone input limits. 16 kHz PCM is 32 bytes a millisecond. A short burst (a tab that was
+ * in the background, a network stall flushing its queue) is dropped instead of ending the
+ * session; only sustained flooding, far beyond what a real microphone sends, ends it.
+ */
+export const INPUT_LIMITS = Object.freeze({
+  audioBudget: 64_000,      // bytes forwarded at once (2 s of audio)
+  audioRefill: 32,          // bytes a millisecond: real time
+  droppedAudio: 192_000,    // dropped bytes (decaying at half real time) that end the session: ~6 s
+  packetsPerSecond: 200,    // above this, further packets in that second are dropped
+  floodSeconds: 3,          // consecutive seconds above the rate that end the session
+  hardPacketsPerSecond: 1_000,
+})
+
 export const LIVE_ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const OPEN = 1;
 const CONNECTING = 0;
@@ -191,7 +206,7 @@ export function buildLiveSetup({ model, voice, systemInstruction, history = [], 
   if (typeof systemInstruction !== 'string' || !systemInstruction.trim() || systemInstruction.length > 65536) throw new TypeError('Invalid tutor instructions.');
   const turns = normalizeHistory(history);
   if (visuals) systemInstruction += `\n${BOARD_INSTRUCTION}`;
-  if (adaptiveTone) systemInstruction += '\nAdaptive tone: call get_teaching_tone once before each genuine learner response. Its latest style overrides earlier delivery style instructions only; keep the same speaker, pace, question access and accuracy. If show_math or show_visual returns teachingTone, apply it at the next natural explanation boundary. Never announce the timer or tool. Never interrupt the learner or restart audio merely to change tone.';
+  if (adaptiveTone) systemInstruction += '\nAdaptive tone: call get_teaching_tone once before each genuine learner response, and apply its latest style (or a teachingTone returned by show_math or show_visual) at the next natural boundary. It changes delivery only, never the speaker, pace, question access or accuracy. Never announce it or interrupt or restart audio to change tone.';
   const setup = {
     model: `models/${id}`,
     generationConfig: {
@@ -199,7 +214,7 @@ export function buildLiveSetup({ model, voice, systemInstruction, history = [], 
       maxOutputTokens: 3072,
       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
     },
-    systemInstruction: { parts: [{ text: `${systemInstruction}\n\nFor a request about the learner's progress, call get_progress_summary and use only its returned facts. Do not infer mastery from a conversation. The tool has no user identifier: it is already scoped to the signed-in learner. Never claim to have updated progress; this tool is read-only.` }] },
+    systemInstruction: { parts: [{ text: `${systemInstruction}\n\nget_progress_summary is read-only and already scoped to the signed-in learner: use only its returned facts and never claim to have updated progress.` }] },
     inputAudioTranscription: {},
     outputAudioTranscription: {},
     realtimeInputConfig: {
@@ -270,27 +285,6 @@ function progressForTool(progress) {
  * Returns close(reason), which stops I/O now and resolves after bounded saving.
  */
 
-// Convert validated teacher-board pointing to the same stable IDs as guided cues.
-function boardCue(visual, focus) {
-  if (!focus) return visual;
-  const targets=[];
-  const add=(key,prefix)=>{for(const i of focus[key]??[]) targets.push(prefix+':'+i)};
-  let next={...visual};
-  if(visual.type==='geometry'){
-    const segments=[...visual.segments];
-    for(const i of focus.segments??[]){const s=segments[i];if(s)targets.push('line:'+s.from+':'+s.to)}
-    for(const s of focus.extra??[]){segments.push({from:s.from,to:s.to,dashed:!s.solid});targets.push('line:'+s.from+':'+s.to)}
-    next.segments=segments;
-    add('points','point');add('circles','circle');add('angles','angle');
-  }
-  add('steps','step');add('marks','point');add('ranges','range');add('sets','set');add('regions','region');add('bars','bar');add('items','item');add('terms','term');
-  for(const c of focus.cells??[])targets.push('cell:'+c.row+':'+c.col);
-  if(visual.type==='table')for(const c of focus.columns??[])for(let r=0;r<visual.rows.length;r++)targets.push('cell:'+r+':'+c);
-  for(const p of focus.parts??[])targets.push('part:'+p.group+':'+p.part);
-  if(visual.type==='ratio')for(const g of focus.groups??[])for(let i=0;i<(visual.groups[g]?.parts.length??0);i++)targets.push('part:'+g+':'+i);
-  return {...next,focusTargets:[...new Set(targets)],hiddenTargets:(visual.hiddenTargets??[]).filter(id=>!targets.includes(id)),...(focus.note?{caption:focus.note}:{})};
-}
-
 export function attachLiveSession(client, options) {
   const {
     apiKey, model, voice, systemInstruction, history = [], getProgress, visualQuestion = null,
@@ -322,57 +316,47 @@ export function attachLiveSession(client, options) {
   // A focus step or point_at can point at a visual from this session or from the saved conversation.
   const historyTexts = Array.isArray(history) ? history.map(item => item?.text) : [];
   const visuals = visualTracker(lastGeometryIn(historyTexts));
-  // The visual on the board: the one point_at lights up parts of (since 1.14.0).
-  let boardVisual = reconcileGeometryVisual(visualQuestion,lastVisualIn(historyTexts));
+  // The voice board: the visual on it and the parts lit (server/board-session.mjs).
+  const board = createBoardSession({ question: visualQuestion, history: historyTexts, send: event => sendClient(event), blocked: () => holdOutput || discardAssistant });
   let cancelledAssistantMath = [];
   let discardAssistant = false;
   let outputActive = false;
-  let holdOutput=false,holdBoundary=false,captionTail='',lastFocusKey='',explicitPointed=false,autoCueCount=0;
+  let holdOutput = false, holdBoundary = false;
   function stopCurrentReply(manual=false){
     if(!holdOutput){holdOutput=true;holdBoundary=manual;sendClient({type:'reply_stopped'});}
   }
   function resumeCurrentReply(){
     if(holdOutput){holdOutput=false;holdBoundary=false;sendClient({type:'reply_resumed'});}
   }
-  function captionPoint(delta){
-    // A known seating diagram is a single logical board; update only to reviewed states.
-    if(boardVisual?.type==='arrangement'&&boardVisual.layout==='circle'&&!holdOutput&&!discardAssistant){
-      const prior=seatingTail;seatingTail=(prior+delta).slice(-160);
-      const turn=seatingTurnMention(seatingTail);
-      if(turn!==null&&turn!==lastSeatingTurn&&seatingTurnMention(delta)!==null){
-        const state=verifiedSeatingState(visualQuestion,turn);
-        if(state){boardVisual=state;lastSeatingTurn=turn;lastFocusKey='';explicitPointed=false;captionTail='';sendClient({type:'guided_cue',id:'seating-state-'+turn+'-'+Date.now(),visual:state,captionAligned:true});logVisual('voice','state_update',{type:'arrangement'});}
-      }
-    }
-    if(!boardVisual||visualQuestion?.mode==='hint'||holdOutput||discardAssistant||autoCueCount>=40)return;
-    const focus=inferCaptionFocus(boardVisual,delta,captionTail);
-    captionTail=(captionTail+delta).slice(-120);
-    if(!focus)return;
-    const visual=boardCue(boardVisual,focus),key=JSON.stringify([...visual.focusTargets].sort());
-    if(!visual.focusTargets?.length||key===lastFocusKey)return;
-    lastFocusKey=key;
-    sendClient({type:'guided_cue',id:'caption-focus-'+(++autoCueCount)+'-'+Date.now(),visual,captionAligned:true});
-    logVisual('voice','caption_focus',{type:boardVisual.type});
-  }
-  let lastSeatingTurn=null, seatingTail='', uncertainCaption=false;
-  let shownDiagram = false;
-  let typedDiagramRequest = '';
-  function ensureRequestedDiagram(forceArrangement=false) {
-    if(shownDiagram||discardAssistant||holdOutput)return false;
-    const request=userText||typedDiagramRequest;
-    // A failed explicit arrangement tool is also evidence of visual intent.
-    const visual=requestedDiagramFallback(visualQuestion,forceArrangement ? request+' diagram' : request);
-    if(!visual)return false;
-    boardVisual=visual;shownDiagram=true;captionTail='';lastFocusKey='';explicitPointed=false;lastSeatingTurn=seatingTurnMention(visual.caption);
-    assistantRawText += '\n\n'+visualFence(visual)+'\n\n';
-    sendClient({type:'board',visual,focus:null});
-    sendClient({type:'guided_cue',id:'fallback-'+Date.now(),visual});
+  let uncertainCaption = false;
+  /** Shows the question's reviewed or derived diagram when the learner asked and none was drawn. */
+  function ensureRequestedDiagram(forceArrangement = false) {
+    const visual = board.ensureRequested(userText, forceArrangement);
+    if (!visual) return false;
+    assistantRawText += '\n\n' + visualFence(visual) + '\n\n';
     publishAssistantTranscript();
-    logVisual('voice','fallback',{type:visual.type});
     return true;
   }
   let setupTimer;
   let sessionTimer;
+  // Idle: the near-voice gate keeps sending silence, so audio frames are not activity. Learner
+  // speech or text and Cly's own output are. A notice comes first, then the session ends.
+  // Unset means the 90 s default; null or 0 turns it off (CLY_VOICE_IDLE_SECONDS=0).
+  const idleMs = options.idleMs === undefined ? 90_000 : Number.isFinite(options.idleMs) && options.idleMs > 0 ? Math.min(3_600_000, options.idleMs) : 0;
+  const idleWarnMs = Math.min(15_000, Math.max(1, Math.round(idleMs / 6)));
+  let idleTimer, lastActivityAt = Date.now(), idleWarned = false;
+  function markActive() { lastActivityAt = Date.now(); idleWarned = false; }
+  function scheduleIdle(ms) { if (!idleMs || closing) return; clearTimeout(idleTimer); idleTimer = timer(checkIdle, ms); }
+  function checkIdle() {
+    if (closing) return;
+    const quiet = Date.now() - lastActivityAt;
+    if (quiet >= idleMs) { void finish('idle'); return; }
+    if (!idleWarned && quiet >= idleMs - idleWarnMs) {
+      idleWarned = true;
+      sendClient({ type: 'notice', code: 'VOICE_IDLE', message: 'Still there? Say something or type a message, or voice will pause shortly.' });
+    }
+    scheduleIdle(Math.max(5, (idleWarned ? idleMs : idleMs - idleWarnMs) - quiet));
+  }
   let toolCalls = 0;
   let toneCalls = 0;
   let pointCalls = 0;
@@ -385,8 +369,13 @@ export function attachLiveSession(client, options) {
   let progressCalls = 0;
   const toolResults = new Map();
   const cancelledTools = new Set();
-  let inputBudget = 64000;
+  let inputBudget = INPUT_LIMITS.audioBudget;
   let budgetAt = Date.now();
+  let droppedAudio = 0, droppedFrames = 0, floodSeconds = 0;
+  function noteDropped(kind) {
+    // One log line per burst, not per frame: shows bursts in telemetry without flooding it.
+    if (droppedFrames++ === 0) try { console.info(JSON.stringify({ event: 'cly_voice_input_dropped', kind })) } catch {}
+  }
   let setupData;
 
   function sendClient(event) {
@@ -429,7 +418,7 @@ export function attachLiveSession(client, options) {
 
   async function flushTranscripts(interrupted = false) {
     const user = userText; const assistant = assistantRawText; const math = assistantMath; const cancelledMath = cancelledAssistantMath;
-    userText = ''; assistantRawText = ''; assistantMath = []; cancelledAssistantMath = []; visuals.reset(); shownDiagram=false; typedDiagramRequest='';captionTail='';lastFocusKey='';explicitPointed=false;autoCueCount=0;
+    userText = ''; assistantRawText = ''; assistantMath = []; cancelledAssistantMath = []; visuals.reset(); board.endTurn();
     // Save the learner before the answer even when captions arrived out of order.
     if (user) await persist('USER', user, false);
     if (assistant || math.length) await persist('ASSISTANT', assistant, interrupted, math, cancelledMath);
@@ -446,7 +435,7 @@ export function attachLiveSession(client, options) {
     closing = true;
     ready = false;
     try{console.info(JSON.stringify({event:'cly_voice_end',model,reason,errorCode:error?.code,elapsedMs:Date.now()-startedAt,readyMs:readyAt===null?0:Date.now()-readyAt,usageReports}))}catch{}
-    clearTimeout(setupTimer); clearTimeout(sessionTimer);
+    clearTimeout(setupTimer); clearTimeout(sessionTimer); clearTimeout(idleTimer);
     if (error) sendClient({ type: 'error', ...error });
     sendClient({ type: 'interrupted' });
     const drain = processing;
@@ -525,18 +514,13 @@ export function attachLiveSession(client, options) {
           if (!plainObject(args) || !exactKeys(args, POINT_AT_KEYS) || JSON.stringify(args).length > 2000) throw new Error('invalid_arguments');
           if (discardAssistant) throw new Error('interrupted');
           if (visualQuestion.mode === 'hint') throw new Error('hint_visual_restricted');
-          const focus = normalizePointAt(args, boardVisual);
-          explicitPointed=true;
-          lastFocusKey=JSON.stringify([...boardCue(boardVisual,focus).focusTargets].sort());
           // The panel lights this up when the audio queued before it has played: as the sentence starts.
-          sendClient({ type: 'board', visual: boardVisual, focus });
-          sendClient({ type: 'guided_cue', id: call.id, visual: boardCue(boardVisual, focus) });
-          logVisual('voice', 'pointed', { type: boardVisual.type });
-          response = { id: call.id, name: POINT_TOOL_NAME, response: { highlighted: true, parts: pointableParts(boardVisual) } };
+          board.pointAt(args, call.id);
+          response = { id: call.id, name: POINT_TOOL_NAME, response: { highlighted: true, parts: board.parts() } };
         } catch (error) {
           const reason = String(error?.message || 'invalid').slice(0, 60);
-          logVisual('voice', 'point_missed', { type: boardVisual?.type, reason });
-          response = { id: call.id, name: POINT_TOOL_NAME, response: { error: reason === 'no_visual_on_board' ? 'No visual is on the board. Show one with show_visual first.' : 'Nothing with that name is on the board. Name a part exactly as it appears.', ...(reason === 'nothing_matched' ? { parts: pointableParts(boardVisual) } : {}) } };
+          logVisual('voice', 'point_missed', { type: board.visual?.type, reason });
+          response = { id: call.id, name: POINT_TOOL_NAME, response: { error: reason === 'no_visual_on_board' ? 'No visual is on the board. Show one with show_visual first.' : 'Nothing with that name is on the board. Name a part exactly as it appears.', ...(reason === 'nothing_matched' ? { parts: board.parts() } : {}) } };
         }
         toolResults.set(call.id, { name: call.name, args: toolArgumentsKey(args), response });
         responses.push(response);
@@ -550,16 +534,16 @@ export function attachLiveSession(client, options) {
           if (discardAssistant) throw new Error('interrupted');
           // Typed fields since 1.9.2; a single JSON string ("visual") is still accepted.
           spec = typeof args.visual === 'string' ? JSON.parse(args.visual) : args;
-          // A requested full geometry explanation stays on the complete geometry board.
-          if(spec?.type==='steps'&&boardVisual?.type==='geometry'&&chordDiagramFallback(visualQuestion,'diagram')){const verified=chordDiagramFallback(visualQuestion,'diagram');boardVisual=verified;sendClient({type:'guided_cue',id:call.id,visual:verified});response={id:call.id,name:VISUAL_TOOL_NAME,response:{displayed:true,parts:pointableParts(verified),note:'Keep the geometry visible and point at each step.',...currentTone()}};toolResults.set(call.id,{name:call.name,args:toolArgumentsKey(args),response});responses.push(response);continue;}
+          // A step list during a reviewed figure's explanation keeps that figure on the board.
+          const kept = board.keepForSteps(spec, call.id);
+          if (kept) {
+            response = { id: call.id, name: VISUAL_TOOL_NAME, response: { displayed: true, parts: board.parts(), note: 'Keep the geometry visible and point at each step.', ...currentTone() } };
+            toolResults.set(call.id, { name: call.name, args: toolArgumentsKey(args), response });
+            responses.push(response);
+            continue;
+          }
           // On the voice board a focus step lights up the pinned figure instead of drawing it again.
-          if (spec?.type === 'focus' && !spec.targets?.length && visualQuestion.mode !== 'hint' && boardVisual?.type === 'geometry') {
-            const focus = normalizePointAt({ segments: spec.segments ?? [], points: spec.points ?? [], ...(spec.note ? { note: spec.note } : {}) }, boardVisual);
-            explicitPointed=true;
-            lastFocusKey=JSON.stringify([...boardCue(boardVisual,focus).focusTargets].sort());
-            sendClient({ type: 'board', visual: boardVisual, focus });
-          sendClient({ type: 'guided_cue', id: call.id, visual: boardCue(boardVisual, focus) });
-            logVisual('voice', 'pointed', { type: 'geometry' });
+          if (board.focusStep(spec, call.id)) {
             response = { id: call.id, name: VISUAL_TOOL_NAME, response: { displayed: true, ...currentTone() } };
             toolResults.set(call.id, { name: call.name, args: toolArgumentsKey(args), response });
             responses.push(response);
@@ -567,22 +551,18 @@ export function attachLiveSession(client, options) {
           }
           const checked = visualQuestion.mode === 'hint' && spec?.type !== 'highlight' ? { reason: 'hint_visual_restricted' } : visuals.check(spec, visualQuestion);
           if (!checked.visual) throw new Error(checked.reason);
-          const visual = reconcileGeometryVisual(visualQuestion,reconcileSeatingVisual(visualQuestion,checked.visual));
-          if(visual.type==='arrangement')lastSeatingTurn=seatingTurnMention(visual.caption);
-          if(['geometry','arrangement','number_line','venn','bar_chart','ratio'].includes(visual.type))shownDiagram=true;
+          const visual = board.shown(checked.visual, call.id);
           logVisual('voice', 'shown', { type: spec.type });
           // Stored in the reply itself as a fenced block, so the panel draws it live and after reload.
           assistantRawText += `${assistantRawText && !assistantRawText.endsWith('\n') ? '\n\n' : ''}${visualFence(visual)}\n\n`;
           outputActive = true;
           publishAssistantTranscript();
-          if (POINTABLE.includes(visual.type) && !visual.focus) { boardVisual = visual;captionTail='';lastFocusKey='';explicitPointed=false;sendClient({type:'board',visual,focus:null}); }
-          sendClient({ type: 'guided_cue', id: call.id, visual });
-          response = { id: call.id, name: VISUAL_TOOL_NAME, response: { displayed:true,parts:pointableParts(visual),...currentTone() } };
+          response = { id: call.id, name: VISUAL_TOOL_NAME, response: { displayed:true,parts:board.parts(),...currentTone() } };
         } catch (error) {
           logVisual('voice', 'dropped', { type: spec?.type, reason: String(error?.message || 'invalid').slice(0, 60) });
           const recovered=ensureRequestedDiagram(spec?.type==='arrangement');
           const reason=String(error?.message||'invalid').slice(0,60);
-          response = { id: call.id, name: VISUAL_TOOL_NAME, response: recovered ? {displayed:true, ...currentTone(), parts:pointableParts(boardVisual), note:boardVisual.type==='arrangement'?'A validated circular seating diagram is visible: '+boardVisual.caption+'. Explain the positions and movements and point at the relevant chairs.':'A validated geometry diagram is visible. Explain it using the labelled vertices and values.'} : { error: 'Visual rejected: '+reason+'. Retry with the correct fields. For arrangement, items must be an array of 2-12 chair entries, including empty chairs. Do not claim display success.' } };
+          response = { id: call.id, name: VISUAL_TOOL_NAME, response: recovered ? {displayed:true, ...currentTone(), parts:board.parts(), note:board.visual.type==='arrangement'?'A validated circular seating diagram is visible: '+board.visual.caption+'. Explain the positions and movements and point at the relevant chairs.':'A validated geometry diagram is visible. Explain it using the labelled vertices and values.'} : { error: 'Visual rejected: '+reason+'. Retry with the correct fields. For arrangement, items must be an array of 2-12 chair entries, including empty chairs. Do not claim display success.' } };
         }
         toolResults.set(call.id, { name: call.name, args: toolArgumentsKey(args), response });
         responses.push(response);
@@ -654,7 +634,7 @@ export function attachLiveSession(client, options) {
       if (ready) { void finish('duplicate_setup', safeLiveError()); return; }
       clearTimeout(setupTimer);
       if (setupData.turns.length) sendUpstream({ clientContent: { turns: setupData.turns, turnComplete: true } });
-      ready = true;readyAt=Date.now();
+      ready = true;readyAt=Date.now();markActive();scheduleIdle(idleMs - idleWarnMs);
       sendClient({ type: 'ready', model: setupData.setup.model.replace(/^models\//, ''), voice });
     }
     if (!ready && (event.serverContent || event.toolCall)) {
@@ -670,6 +650,7 @@ export function attachLiveSession(client, options) {
       }
       if(typeof content.inputTranscription?.text==='string'){
         appendTranscript('USER',content.inputTranscription.text);
+        if(content.inputTranscription.text.trim())markActive();
         if(isStopCommand(userText))stopCurrentReply();
         else if(isUncertainForeignCaption(userText)){uncertainCaption=true;stopCurrentReply();sendClient({type:'notice',code:'UNCERTAIN_SPEECH',message:'I may have picked up background speech. Please repeat your doubt in English or Hindi.'});}
         else if(uncertainCaption&&!holdBoundary){uncertainCaption=false;resumeCurrentReply();}
@@ -677,9 +658,10 @@ export function attachLiveSession(client, options) {
       }
       if(typeof content.outputTranscription?.text==='string'&&!holdOutput&&(!discardAssistant||content.interrupted)){
         if (!content.interrupted) outputActive = true;
+        markActive();
         appendTranscript('ASSISTANT', content.outputTranscription.text);
         if(!discardAssistant)ensureRequestedDiagram();
-        captionPoint(content.outputTranscription.text);
+        board.caption(content.outputTranscription.text);
       }
       if (!discardAssistant && !holdOutput && Array.isArray(content.modelTurn?.parts)) {
         for (const part of content.modelTurn.parts) {
@@ -717,14 +699,21 @@ export function attachLiveSession(client, options) {
   client.on('message', (raw, isBinary) => {
     if (closing) return;
     const packetAt = Date.now();
-    if (packetAt - inputWindowAt >= 1000) { inputPackets = 0; inputWindowAt = packetAt; }
+    if (packetAt - inputWindowAt >= 1000) {
+      floodSeconds = inputPackets > INPUT_LIMITS.packetsPerSecond ? floodSeconds + 1 : 0;
+      if (inputPackets <= INPUT_LIMITS.packetsPerSecond) droppedFrames = 0;
+      inputPackets = 0; inputWindowAt = packetAt;
+    }
     inputPackets += 1;
-    if (inputPackets > 200) { void finish('input_rate', { code: 'LIVE_INPUT_TOO_FAST', message: 'Too many voice messages arrived at once. Start voice again to continue.' }); return; }
+    if (inputPackets > INPUT_LIMITS.hardPacketsPerSecond || floodSeconds >= INPUT_LIMITS.floodSeconds) { void finish('input_rate', { code: 'LIVE_INPUT_TOO_FAST', message: 'Too many voice messages arrived at once. Start voice again to continue.' }); return; }
+    const overRate = inputPackets > INPUT_LIMITS.packetsPerSecond;
     let input;
     try { input = parseClientMessage(raw, isBinary); }
     catch { void finish('invalid_client_input', { code: 'LIVE_INVALID_INPUT', message: 'The voice message was not valid. Start voice again to continue.' }); return; }
     if (input.type === 'stop') { void finish('user_stop'); return; }
     if (!ready) { void finish('not_ready', { code: 'LIVE_NOT_READY', message: 'Wait until voice is connected before speaking or sending a message.' }); return; }
+    // Above the packet rate only control messages and typed text still count.
+    if (overRate && (input.type === 'audio' || input.type === 'voice_diagnostic' || input.type === 'question_activity')) { noteDropped('rate'); return; }
     if(input.type==='voice_diagnostic'){if(diagnosticCount++<8)try{console.info(JSON.stringify({event:'cly_voice_client',code:input.code,queuedMs:input.queuedMs}))}catch{};return;}
     if(input.type==='stop_reply'){stopCurrentReply(true);return;}
     if (input.type === 'question_activity') {
@@ -733,12 +722,20 @@ export function attachLiveSession(client, options) {
     }
     if (input.type === 'audio') {
       const now = Date.now();
-      inputBudget = Math.min(64000, inputBudget + Math.max(0, now - budgetAt) * 32);
+      const elapsed = Math.max(0, now - budgetAt);
+      inputBudget = Math.min(INPUT_LIMITS.audioBudget, inputBudget + elapsed * INPUT_LIMITS.audioRefill);
+      droppedAudio = Math.max(0, droppedAudio - elapsed * INPUT_LIMITS.audioRefill / 2);
       budgetAt = now;
-      if (input.byteLength > inputBudget) { void finish('audio_rate', { code: 'LIVE_INPUT_TOO_FAST', message: 'Microphone audio arrived too quickly. Start voice again to continue.' }); return; }
+      if (input.byteLength > inputBudget) {
+        droppedAudio += input.byteLength;
+        if (droppedAudio > INPUT_LIMITS.droppedAudio) { void finish('audio_rate', { code: 'LIVE_INPUT_TOO_FAST', message: 'Microphone audio arrived too quickly. Start voice again to continue.' }); return; }
+        noteDropped('audio');
+        return;
+      }
       inputBudget -= input.byteLength;
       sendUpstream({ realtimeInput: { audio: { data: input.data, mimeType: 'audio/pcm;rate=16000' } } });
     } else {
+      markActive();
       pendingInputs += 1;
       if (pendingInputs > 4) { void finish('input_backlog', { code: 'LIVE_INPUT_TOO_FAST', message: 'Wait for the current voice reply before sending another message.' }); return; }
       // Serialize typed input with caption saving so it survives refresh just
@@ -763,7 +760,7 @@ export function attachLiveSession(client, options) {
         if (assistantRawText || assistantMath.length) {
           await flushTranscripts(true);
         } else if (userText) await flushTranscripts(false);
-        typedDiagramRequest=input.text;
+        board.typed(input.text);
         await persist('USER', input.text, false);
         if (!closing) sendUpstream({ clientContent: { turns: [{ role: 'user', parts: [{ text: input.text }] }], turnComplete: true } });
       }).catch(() => { void finish('save_failed', { code: 'LIVE_SAVE_FAILED', message: 'The voice message could not be saved. Check the conversation and try again.' }); }).finally(() => { pendingInputs -= 1; });
