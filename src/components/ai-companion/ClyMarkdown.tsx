@@ -4,7 +4,8 @@ import type { ReactNode } from 'react'
 import { normalizeMathTranscript } from '../../lib/math-transcript.mjs'
 
 import { ClyMathText as MathText } from './ClyMathText'
-import { protectMath } from './cly-math-segments'
+import { ClyVisual, parseClyVisual } from './ClyVisual'
+import { protectMath, formatMathProse } from './cly-math-segments'
 import { cn } from '@/lib/utils'
 
 /**
@@ -17,8 +18,8 @@ import { cn } from '@/lib/utils'
  * The product never sets italic text, so emphasis is shown as semibold.
  */
 
-function Inline({ value }: { value: string }) {
-  return <MathText text={value} preserveWhitespace={false} lenientMath />
+function Inline({ value, mark }: { value: string; mark?: string }) {
+  return <MathText text={value} preserveWhitespace={false} lenientMath mark={mark} />
 }
 
 function isTableDivider(value: string) {
@@ -29,8 +30,8 @@ function tableCells(value: string) {
   return value.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim())
 }
 
-export function ClyMarkdown({ content, className, final = true, knownMath }: { content: string; className?: string; final?: boolean; knownMath?: readonly { latex: string }[] }) {
-  const protectedMath = protectMath(normalizeMathTranscript(content, { final, knownMath }))
+export function ClyMarkdown({ content, className, final = true, knownMath, mark, onVisualAsk, suppressVisuals = false }: { content: string; className?: string; final?: boolean; knownMath?: readonly { latex: string }[]; mark?: string; onVisualAsk?: (label: string) => void; suppressVisuals?: boolean }) {
+  const protectedMath = protectMath(formatMathProse(normalizeMathTranscript(content, { final, knownMath }), final))
   const lines = protectedMath.text.split('\n')
   const restore = protectedMath.restore
   const blocks: ReactNode[] = []
@@ -58,6 +59,12 @@ export function ClyMarkdown({ content, className, final = true, knownMath }: { c
       const complete = index < lines.length
       if (complete) index += 1
       const value = restore(body.join('\n'))
+      if (fence[1] === 'cly-visual') {
+        // A visual drawn from validated data; while it is still streaming nothing is shown.
+        const visual = complete ? parseClyVisual(value) : null
+        if (visual && !suppressVisuals) blocks.push(<ClyVisual key={start} visual={visual} onAsk={onVisualAsk} />)
+        continue
+      }
       blocks.push(complete && /^(math|latex|tex)$/i.test(fence[1])
         ? <Inline key={start} value={`\\[${value}\\]`} />
         : <pre key={start} className="max-w-full overflow-x-auto rounded-xl bg-paper-2 px-3 py-2 text-xs"><code>{value}</code></pre>)
@@ -129,7 +136,7 @@ export function ClyMarkdown({ content, className, final = true, knownMath }: { c
       }
       blocks.push(
         <ul key={start} className="list-disc space-y-1 pl-5 marker:text-ink-muted">
-          {items.map((item, itemIndex) => <li key={itemIndex}><Inline value={restore(item)} /></li>)}
+          {items.map((item, itemIndex) => <li key={itemIndex}><Inline value={restore(item)} mark={mark} /></li>)}
         </ul>,
       )
       continue
@@ -143,12 +150,12 @@ export function ClyMarkdown({ content, className, final = true, knownMath }: { c
       }
       blocks.push(
         <ol key={start} start={firstNumber} className="list-decimal space-y-1 pl-5 marker:font-medium marker:text-ink-muted">
-          {items.map((item, itemIndex) => <li key={itemIndex}><Inline value={restore(item)} /></li>)}
+          {items.map((item, itemIndex) => <li key={itemIndex}><Inline value={restore(item)} mark={mark} /></li>)}
         </ol>,
       )
       continue
     }
-    blocks.push(<p key={start}><Inline value={restore(line)} /></p>)
+    blocks.push(<p key={start}><Inline value={restore(line)} mark={mark} /></p>)
     index += 1
   }
 

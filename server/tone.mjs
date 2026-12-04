@@ -27,7 +27,7 @@ export function minutesOnQuestion(times, now = Date.now()) {
 }
 
 export function toneForMinutes(minutes) {
-  if (minutes >= TONE_STEPS.strictAfterMinutes) return 'strict'
+  if (minutes > TONE_STEPS.strictAfterMinutes) return 'strict'
   if (minutes >= TONE_STEPS.moderateAfterMinutes) return 'moderate'
   return 'soft'
 }
@@ -51,4 +51,12 @@ export function questionTone(store, userId, questionId, now = Date.now()) {
   // Only the last few hours can matter: an older message is always outside the current attempt.
   const minutes = minutesOnQuestion(learnerMessageTimes(store, userId, questionId, now - 6 * 60 * MINUTE), now)
   return { style: toneForMinutes(minutes), minutes: Math.floor(minutes) }
+}
+
+/** Browser activity is a presentation hint only; never use it for access, billing or progress. */
+export const MAX_ACTIVE_SECONDS = 6 * 60 * 60
+export function validActiveSeconds(value) { return Number.isSafeInteger(value) && value >= 0 && value <= MAX_ACTIVE_SECONDS }
+export function toneForActiveSeconds(seconds) { return toneForMinutes(seconds / 60) }
+export function resolveQuestionTone(store, userId, questionId, seconds) {
+  return validActiveSeconds(seconds) ? { style: toneForActiveSeconds(seconds), minutes: Math.floor(seconds / 60) } : questionTone(store, userId, questionId)
 }

@@ -149,3 +149,53 @@ export function protectMath(content: string) {
     restore: (value: string) => value.replace(pattern, key => replacements.get(key)?.raw ?? key),
   }
 }
+
+
+/** Display-only conversion of unmistakable short mathematical phrases.
+ * Live captions are speech-to-text. Never infer an omitted operand or change
+ * learner messages or stored source data. Keep code and existing math intact.
+ */
+const mathOperand = /(?:\d+(?:\.\d+)?[a-zA-Z]?|[a-zA-Z])(?:\s+(?:squared|cubed)|\s*\^\s*\d+)?/.source
+const mathOperator = /(?:\s+(?:minus|plus|times|multiplied by|divided by|over|equals|is equal to|equal to)\s+|\s*[=+−×÷≤≥≠]\s*|\s*-\s*(?=[a-zA-Z](?![\p{L}\p{N}_])))/u.source
+const expression = new RegExp(/(?<![\p{L}\p{N}_\\.,/^*])/u.source + mathOperand + '(?:' + mathOperator + mathOperand + ')+' + /(?![\p{L}\p{N}_/^*]|\.\d|,\d)/u.source, 'giu')
+const fragment = /^(?:[a-zA-Z]|\d+(?:\.\d+)?[a-zA-Z]?|[=+−×÷≤≥≠-]|minus|plus|times|equals)$/i
+
+function symbolic(value: string) {
+  return normalizeLatex(value
+    .replace(/\b(?:is equal to|equal to|equals)\b/gi, '=')
+    .replace(/\bminus\b/gi, '-').replace(/\bplus\b/gi, '+')
+    .replace(/\b(?:multiplied by|times)\b/gi, '\\times')
+    .replace(/\b(?:divided by|over)\b/gi, '\\div')
+    .replace(/\bsquared\b/gi, '^{2}').replace(/\bcubed\b/gi, '^{3}'))
+}
+function wrapExpression(value: string) {
+  if (/^[A-Z]-[A-Z]$/.test(value) || /(?:\d+[-−]\d+[-−]\d+)/.test(value)) return value
+  return '\\(' + symbolic(value) + '\\)'
+}
+function formatPlainMath(text: string, final: boolean) {
+  const lines = text.split('\n')
+  const output: string[] = []
+  for (let i = 0; i < lines.length;) {
+    if (!fragment.test(lines[i].trim())) { output.push(lines[i++]); continue }
+    let end = i
+    while (end < lines.length && fragment.test(lines[end].trim())) end++
+    const run = lines.slice(i, end)
+    const combined = run.map(line => line.trim()).join(' ')
+    expression.lastIndex = 0
+    const match = expression.exec(combined)
+    expression.lastIndex = 0
+    if (run.length >= 3 && match?.[0] === combined) output.push(combined)
+    else if (!final && end === lines.length && run.length >= 2 && /(?:[=+−×÷-]|minus|plus|times|equals)$/.test(combined)) output.push(combined)
+    else output.push(...run)
+    i = end
+  }
+  return output.map(line => rawMath(line) || /\\/.test(line) ? line : line.replace(expression, wrapExpression)).join('\n')
+}
+export function formatMathProse(content: string, final = true) {
+  // Also keep unfinished code fences literal. Complete visual/code blocks
+  // are protected before converting ordinary assistant prose.
+  return content.split(/(\x60{3,}[\s\S]*?(?:\x60{3,}|$))/g).map((chunk, index) => {
+    if (index % 2) return chunk
+    return mathSegments(chunk).map(segment => segment.kind === 'text' ? formatPlainMath(segment.value, final) : segment.raw).join('')
+  }).join('')
+}
