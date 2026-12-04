@@ -556,7 +556,7 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
             language: settings.selectedLanguage, scope: item.scope === 'dashboard' ? 'dashboard' : 'question',
             ...liveContext,
             onDone: release,
-            maxSessionMs: Math.max(1, Math.min(config.voiceMaxMs, session.expiresAt - Date.now())),
+            maxSessionMs: Math.max(1, Math.min(config.voiceMaxMs || Infinity, session.expiresAt - Date.now())),
           })
           operation.cancel = () => handle.close('ended')
         } catch {

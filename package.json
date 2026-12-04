@@ -12,7 +12,7 @@
     "check:api": "node scripts/check-api.mjs",
     "typecheck": "tsc --noEmit",
     "typecheck:integration": "tsc -p integration/typecheck/tsconfig.json",
-    "test:integration-regression": "node --import tsx --test tests/board-focus.test.mjs tests/frontend-audio.test.mjs tests/guided-visual.test.mjs tests/seating-diagram-fallback.test.mjs tests/seating-state-sync.test.mjs && node --import tsx --test --test-name-pattern='spoken stop command|manual stop reply|malformed circular arrangement' tests/live.test.mjs"
+    "test:integration-regression": "node --import tsx --test tests/board-focus.test.mjs tests/frontend-audio.test.mjs tests/guided-visual.test.mjs tests/seating-diagram-fallback.test.mjs tests/seating-state-sync.test.mjs tests/diagram-labels.test.mjs && node --import tsx --test --test-name-pattern='spoken stop command|manual stop reply|malformed circular arrangement' tests/live.test.mjs"
   },
   "dependencies": {
     "katex": "0.19.1",

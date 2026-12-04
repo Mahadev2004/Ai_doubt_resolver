@@ -1,6 +1,6 @@
-# Connect Cly tutor 1.14.8 to Clymber
+# Connect Cly tutor 1.15.0 to Clymber
 
-## 1.14.8 integration update
+## 1.15.0 integration update
 
 Deploy the updated Node service and host companion together: voice protocol adds guided_cue, reply_stopped/reply_resumed, stop_reply and question_activity. Preserve the existing signed bridge, authorization, stable student identity, database and host mounts. The test-only page and Cloudflare review worker are not included.
 
@@ -244,3 +244,8 @@ The service keys questions, messages, transcripts and progress to the verified l
 Keep `runtime/cly.sqlite` on a persistent volume. The pilot is a single-process service; multiple replicas need coordinated persistence and sessions. Raw microphone recordings and the Gemini key are not written to SQLite. Text, authorized context and microphone audio are sent to Google in real Gemini mode.
 
 The store provides `deleteUserData(userId)` for a trusted account-erasure task. Connect it only through the host's authorized deletion workflow. It removes the learner's tutor records and sessions; it does not delete unrelated website records.
+
+
+### Voice duration and private telemetry
+
+Version 1.15.0 removes the fixed three-minute product cap. By default CLY_VOICE_MAX_SECONDS=0; a positive server-side value can set a temporary global cap. Existing deployments must remove the old 180-second environment override or set it to 0. Authenticated session expiry and provider/safety limits remain enforced. Future package allowances must be calculated and enforced by the authenticated backend, not by a client-supplied duration. Provider token counts, modality usage and disconnect diagnostics stay in server logs; student Usage shows only saved activity counts, not API charges or plan credit. Requested geometry uses labeled vertices, lengths and angle arcs with symbolic math. Caption-based highlighting continues after explicit pointing; speech timing is approximate without provider word timestamps. The reviewed CAT chord diagram and seating set have deterministic recovery; other diagrams remain model-generated and validated. Deploy the matching UI and backend together and verify in staging before rollout.
