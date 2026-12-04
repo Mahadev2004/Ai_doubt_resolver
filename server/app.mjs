@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname, extname, resolve, sep } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { WebSocketServer } from 'ws'
-import { loadConfig, publicConfig, VOICES } from './config.mjs'
+import { loadConfig, publicConfig, VOICES, DEFAULT_VOICE } from './config.mjs'
 import { createStore } from './store.mjs'
 import { verifySiteToken, readCookie, sessionCookie } from './auth.mjs'
 import { generateText, ProviderError } from './provider.mjs'
@@ -12,7 +12,7 @@ import { buildTutorInstruction, boundedHistory, effectiveMode, isSummaryRequest,
 import { attachLiveSession } from './live.mjs'
 import { loadDemoCurriculum } from './curriculum.mjs'
 import { buildDashboardOverview, buildDashboardInstruction, dashboardProgressForTool } from './dashboard.mjs'
-import { normalizeTeachingStyle, defaultVoiceForStyle } from './teaching-style.mjs'
+import { normalizeTeachingStyle } from './teaching-style.mjs'
 import { assessTutorMessage } from './conduct.mjs'
 import { latestExplanationFeedback } from './personalization.mjs'
 
@@ -48,13 +48,11 @@ function resolvePreferences(body, config, profile) {
   for (const value of [body.voice, body.fallbackVoice]) if (value !== undefined && !VOICES.includes(value)) throw new AppError(400, 'INVALID_VOICE', 'Choose a supported voice.')
   const saved = profile?.enabled ? profile.preferences : {}
   const savedStyle = saved?.teachingStyle && saved.teachingStyle !== 'auto' ? saved.teachingStyle : undefined
-  const savedVoice = saved?.voice && saved.voice !== 'auto' ? saved.voice : undefined
+  const savedVoice = VOICES.includes(saved?.voice) ? saved.voice : undefined
   const style = teachingStyle(body.teachingStyle ?? savedStyle ?? body.fallbackTeachingStyle, config)
   const selectedLanguage = language(body.language ?? saved?.language)
-  const voice = body.voice ?? (body.teachingStyle !== undefined ? defaultVoiceForStyle(style) : undefined)
-    ?? savedVoice ?? (savedStyle ? defaultVoiceForStyle(style) : undefined)
-    ?? body.fallbackVoice ?? (body.fallbackTeachingStyle !== undefined ? defaultVoiceForStyle(style) : undefined)
-    ?? config.voiceName ?? defaultVoiceForStyle(style)
+  // Voice identity is an independent student choice, never selected by teaching attitude.
+  const voice = body.voice ?? savedVoice ?? body.fallbackVoice ?? config.voiceName ?? DEFAULT_VOICE
   return { selectedLanguage, style, voice }
 }
 function json(res, status, data) {

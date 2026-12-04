@@ -74,8 +74,8 @@ Browser (website page)
 
 ## Voices and teaching styles
 
-7 Gemini voices: Charon (default), Puck, Kore, Aoede, Fenrir, Zephyr, Achernar.
-3 teaching styles: strict (Kore), moderate (Charon, default), soft (Achernar). Replies in
+3 student voice choices: Achernar (default), Charon and Kore.
+3 independent teaching styles: strict, moderate (default), soft. The selected speaker stays fixed. Replies in
 English, Hindi or Hinglish. Voice stops on its own when the learner switches tab or minimises
 the window.
 

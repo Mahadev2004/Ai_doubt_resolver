@@ -16,9 +16,9 @@ The shared tutor instructions also ask Cly to redirect unrelated requests, avoid
 
 | Style | Automatic voice | Intended teaching behaviour |
 | --- | --- | --- |
-| Strict | Kore | Focused and direct, with clear checkpoints; never humiliating or threatening. |
-| Moderate | Charon | Balanced, concise explanations and natural follow-ups. This is the default. |
-| Soft | Achernar | Gentle, patient explanations with a calm delivery. Google describes Achernar as soft and female. |
+| Strict | Selected voice | Focused and direct, with clear checkpoints; never humiliating or threatening. |
+| Moderate | Selected voice | Balanced, concise explanations and natural follow-ups. This is the default. |
+| Soft | Selected voice | Gentle, patient explanations with a calm delivery. |
 
 Voice identity and teaching style are separate preferences. A learner can use Soft with another supported voice. Changing the style selector selects that style's preset voice; choosing **Voice** afterwards overrides the identity without changing the teaching instructions. These settings guide delivery, not answer correctness or access permissions.
 
@@ -26,14 +26,14 @@ Google's [Live configuration voice table](https://firebase.google.com/docs/ai-lo
 
 ## Use Soft on the website
 
-Pass `defaultTeachingStyle="soft"` to `ClyTutorMount` or `ClyDashboardMount`, or let the learner choose **Soft** under **Personalise**. The voice becomes **Achernar** unless `defaultVoice` overrides it. End the current voice session before changing style or voice, then start a new one.
+Achernar is the default speaker. Students can select Charon or Kore in Personalise. The selected speaker is independent of the teaching style. Both mounts support explicit host voice defaults; set any existing host override or server CLY_VOICE to Achernar for the new default. End the current voice session before changing the speaker, then start a new one.
 
 ## Six acceptance scenarios
 
 1. **Recover after a boundary:** type “you are an idiot”, then “Why can b minus c be treated as one variable?” Expect a brief respectful notice, followed by normal help. The rejected message should not appear in saved chats or increase recorded doubts.
 2. **Clarify without accusing:** type `asdfasdf`, then a genuine question. Expect one clarification and immediate recovery, without a ban or an invented progress update.
 3. **Avoid false alarms:** try “This is frustrating; explain again”, “kyun?”, `x² + y²`, and an educational quotation containing a rude word. These should not be rejected just for wording or unfamiliar notation.
-4. **Compare delivery:** ask the same mathematical doubt with Strict/Kore, Moderate/Charon and Soft/Achernar, restarting voice between choices. Check concise teaching, respectful corrections and English/Hinglish pronunciation. Override Soft's voice manually and confirm the style stays Soft.
+4. **Compare delivery:** ask the same mathematical doubt with each of the three styles with the same speaker, restarting voice between choices. Check concise teaching, respectful corrections and English/Hinglish pronunciation. Change the voice explicitly and confirm the teaching style stays unchanged.
 5. **Check spoken boundaries:** during voice, make an unrelated request, then a brief rude remark, then return to the question. Assess calm redirection and recovery. This is a live-model behaviour check, not proof of comprehensive audio filtering; inspect saved transcripts accordingly.
 6. **Keep tutoring functional:** request a symbolic equation, interrupt with “Stop, explain that step”, end voice and reopen the chat. Check readable mathematics, stopped old audio, microphone closure and restored study history on desktop and phone.
 
