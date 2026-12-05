@@ -10,7 +10,9 @@
  *  - when a model drawing fails validation, the stored one is shown instead.
  * Only whole diagrams of the question are kept (no steps, highlights, focus steps or states such
  * as "turn 3"; lit parts are dropped), never in hint mode or while the question's reference needs review. An edited
- * question has a new fingerprint and starts without one.
+ * question has a new fingerprint and starts without one. A request for a variation ("AB = 10 instead",
+ * "what if", "only triangle ABD", a number the question does not have) stays in that conversation:
+ * it is not the question's diagram, so it is never shared.
  */
 import { questionFingerprint, reviewedOf, stateMention } from './reviewed-visuals.mjs'
 import { VISUAL_FENCE, requestsDiagram } from './visuals.mjs'
@@ -39,12 +41,27 @@ export function diagramIn(text) {
   return null
 }
 
+// Words that ask for something other than the question's own figure: a change, a hypothesis, a part.
+const VARIANT = /\b(?:instead|suppose|what if|if|assume|assuming|change|changed|replace|modify|modified|different|another|new|only|just|part|half|without|except|extend|extended|alternate|alternative|rotate|flip|swap|larger|smaller|bigger)\b|\b(?:agar|maan lo|maano|badal|badlo|sirf|dusra|doosra|naya|alag)\b|अगर|मान लो|बदल|सिर्फ|दूसरा|नया|अलग/iu
+const PART = /\b(?:triangle|quadrilateral|line|side|segment|angle|point|chair|seat|set|bar)\s+[A-Z0-9]/u
+
+/**
+ * A plain ask for the question's whole diagram: no variation or part, and no number the question
+ * itself does not contain.
+ */
+export function canonicalDiagramRequest(request, question) {
+  const text = String(request ?? '')
+  if (!requestsDiagram(text) || stateMention(text) !== null || text.length > 200 || VARIANT.test(text) || PART.test(text)) return false
+  const source = JSON.stringify([question?.stem, question?.context, question?.options])
+  return (text.match(/\d+(?:\.\d+)?/g) ?? []).every(number => source.includes(number))
+}
+
 /** Keeps a validated diagram drawn for an explicit request for this question's diagram. */
 export function rememberDiagram(store, question, request, visual, mode) {
   try {
     if (restricted(question) || mode === 'hint' || !plain(visual) || typeof store?.saveCachedVisual !== 'function') return false
     if (!CACHEABLE_TYPES.includes(visual.type) || visual.focus) return false
-    if (!requestsDiagram(request) || stateMention(request) !== null) return false
+    if (!canonicalDiagramRequest(request, question)) return false
     if (question.cachedVisual || (reviewedOf(question) && !reviewedOf(question).cached)) return false
     const { focusTargets, hiddenTargets, ...whole } = visual
     return store.saveCachedVisual(questionFingerprint(question), whole)

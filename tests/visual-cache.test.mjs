@@ -114,3 +114,14 @@ test('without a budget nothing is counted', async t => {
   const user = (await f.request('/session', { cookie: a })).data.profile.id
   assert.equal(f.store.dailyTokens(user, usageDay()), 0)
 })
+
+test('a drawing of a variation or a part stays in its conversation and is never shared', () => {
+  const saved = []
+  const store = { saveCachedVisual: (key, visual) => { saved.push([key, visual]); return true } }
+  const right = { id: 'site-q-902', topic: 'Triangles', stem: 'In a right triangle ABC, AB = 4 cm and AC = 3 cm. Find BC.' }
+  const figure = { type: 'geometry', points: [{ id: 'A', x: 0, y: 0 }, { id: 'B', x: 4, y: 0 }, { id: 'C', x: 0, y: 3 }], segments: [{ from: 'A', to: 'B' }, { from: 'B', to: 'C' }, { from: 'C', to: 'A' }] }
+  for (const request of ['draw this triangle with AB = 10 instead of 4', 'what if AC were 6? show the diagram', 'draw the figure with a different angle', 'show only triangle ABD', 'agar AB 8 ho toh diagram dikhao', 'draw the diagram for AB = 12'])
+    assert.equal(rememberDiagram(store, right, request, figure), false, request)
+  assert.equal(saved.length, 0)
+  assert.equal(rememberDiagram(store, right, 'draw the diagram with AB = 4 and AC = 3', figure), true)
+})
