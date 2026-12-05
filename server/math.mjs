@@ -1,4 +1,9 @@
 import katex from 'katex';
+import { setLatexEngine } from '../src/lib/math-transcript.mjs';
+
+// The server always checks equations recovered from transcripts with KaTeX. The shared
+// transcript module takes KaTeX as a registered engine so the browser can load it lazily.
+setLatexEngine(katex);
 
 export const MATH_LIMITS = Object.freeze({ items: 4, latex: 2000, caption: 160, total: 6000 });
 
@@ -16,12 +21,12 @@ export function normalizeMath(value = []) {
     const latex = item.latex.trim();
     characters += latex.length;
     if (!latex || latex.length > MATH_LIMITS.latex || characters > MATH_LIMITS.total
-      || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(latex)
+      || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(latex)
       || /\\(?:href|url|includegraphics|html\w*|def|gdef|edef|xdef|newcommand|renewcommand|let|global|require)\b/i.test(latex)
       || /\$|\\[\[\]()]/.test(latex)) throw new TypeError('Invalid equation syntax.');
     const caption = item.caption === undefined ? undefined : item.caption;
     if (caption !== undefined && (typeof caption !== 'string' || caption.length > MATH_LIMITS.caption
-      || /[\u0000-\u001f\u007f]/u.test(caption))) throw new TypeError('Invalid equation caption.');
+      || /[\x00-\x1f\x7f]/u.test(caption))) throw new TypeError('Invalid equation caption.');
     // A fresh macro dictionary and bounded expansion prevent cross-message state.
     katex.renderToString(latex, { displayMode: true, throwOnError: true, trust: false,
       strict: 'ignore', maxExpand: 300, maxSize: 12, macros: {} });

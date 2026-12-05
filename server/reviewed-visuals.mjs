@@ -103,6 +103,11 @@ export function reviewedOf(question) {
   if (!resolved.has(question)) {
     let reviewed = null
     try { reviewed = normalizeReviewedVisuals(question.reviewed_visuals ?? reviewedVisualsFor(question), question) ?? null } catch { reviewed = null }
+    // Without reviewed visuals, the validated diagram first drawn for this question (shared cache,
+    // server/visual-cache.mjs) is the one shown on a diagram request. It never replaces a drawing.
+    if (!reviewed && plain(question.cachedVisual)) {
+      try { reviewed = { diagram: normalizeVisual(question.cachedVisual, question), cached: true } } catch { reviewed = null }
+    }
     resolved.set(question, reviewed)
   }
   return resolved.get(question)

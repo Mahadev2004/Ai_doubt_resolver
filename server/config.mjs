@@ -4,6 +4,7 @@ import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizeTeachingStyle } from './teaching-style.mjs'
 import { DEFAULT_VOICE, VOICES } from './public-config.mjs'
+import { dailyTokenBudget, voiceCostConfig } from './cost.mjs'
 export { VERSION, DEFAULT_VOICE, VOICES, publicConfig } from './public-config.mjs'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -72,6 +73,8 @@ export function loadConfig(env = process.env, root = ROOT) {
     textTimeoutMs: integer(env.CLY_TEXT_TIMEOUT_MS, 60000, 1000, 120000, 'CLY_TEXT_TIMEOUT_MS'),
     voiceIdleMs: (idle => idle && Math.max(30, idle) * 1000)(integer(env.CLY_VOICE_IDLE_SECONDS, 90, 0, 3600, 'CLY_VOICE_IDLE_SECONDS')) || null,
     voiceMaxMs: integer(env.CLY_VOICE_MAX_SECONDS, 0, 0, 28800, 'CLY_VOICE_MAX_SECONDS') * 1000 || null,
+    // Token-cost controls for voice and the per-learner daily budget (server/cost.mjs).
+    voiceCost: voiceCostConfig(env), dailyTokens: dailyTokenBudget(env),
   })
 }
 

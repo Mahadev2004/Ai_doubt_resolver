@@ -1,7 +1,7 @@
 import { TEACHING_STYLES } from './teaching-style.mjs'
 
 /** Runtime-neutral constants shared by the Node service and the Cloudflare Worker. */
-export const VERSION = '1.16.1'
+export const VERSION = '1.17.0'
 /**
  * Since 1.13.0 learners choose from three voices. Achernar (soft and calm) is the default;
  * Charon and Kore are the alternatives. A voice saved earlier that is not in this list is

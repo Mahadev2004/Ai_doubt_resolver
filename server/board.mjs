@@ -81,40 +81,80 @@ function occupant(value){
 }
 const emptyName=s=>/^(?:\?|empty|vacant|unoccupied|खाली)$/iu.test(s)
 const literal=s=>String(s).replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,'\\$&')
+const SEAT_PATTERN=/(?:\b(?:chair|seat|position)\s*(?:number|no\.?)?\s*|(?:कुर्सी|सीट)\s*(?:नंबर|संख्या)?\s*)([0-9०-९]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|ek|do|teen|chaar|char|paanch|panch|chhe|saat|aath|nau|das|gyarah|barah|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|ग्यारह|बारह)(?![\p{L}\p{N}\p{M}])/giu
+// "step 2", "step two", "स्टेप 2": a numbered step of a steps visual, said aloud.
+const STEP_PATTERN=/(?:\bstep|स्टेप)\s*(?:number|no\.?|नंबर)?\s*([0-9०-९]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|ek|teen|chaar|char|paanch|panch|chhe|saat|aath|nau|das|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस)(?![\p{L}\p{N}\p{M}])/giu
+const SHAPE_PATTERN=/(?:triangle|त्रिभुज|ट्रायंगल|quadrilateral|trapezium|ट्रेपेज़ियम)\s+([A-Z]{3,4})(?![A-Z])/gu
+const ASCII=/^[\x00-\x7f]*$/
+// An ASCII name that is absent from the lowercased caption cannot match, so its pattern is skipped.
+const present=(lower,needle)=>!ASCII.test(needle)||lower.includes(needle.toLowerCase())
+function nameMatcher(value){
+ const name=String(value??'').trim()
+ // A one-letter name (set A, bar B, column C) counts only after the kind of part it names.
+ if(/^\p{L}$/u.test(name))return {name,re:new RegExp('(?:\\b(?:set|bar|column|row|region|group|category|option|term|person|friend)\\s+|(?:सेट|बार|कॉलम)\\s*)'+literal(name)+'(?![\\p{L}\\p{N}\\p{M}])','giu')}
+ if(name.length<2||emptyName(name)||/^\d+(?:\.\d+)?$/.test(name))return null
+ return {name,re:new RegExp('(?<![\\p{L}\\p{N}\\p{M}])'+literal(name)+'(?![\\p{L}\\p{N}\\p{M}])','giu')}
+}
+/**
+ * The patterns for one visual, built once: caption focus runs on every caption delta of a voice
+ * turn and the visual on the board stays the same object between deltas.
+ */
+const CAPTION_MATCHERS=new WeakMap()
+function captionMatchers(current){
+ let built=CAPTION_MATCHERS.get(current)
+ if(built)return built
+ if(current.type==='arrangement')built={people:current.items.map(item=>nameMatcher(occupant(item.label))).filter(Boolean)}
+ else if(current.type==='geometry')built={
+  points:current.points.map(p=>({id:p.id,re:new RegExp('(?:\\b(?:point|vertex|angle)\\s+|(?:बिंदु|कोण)\\s*)'+literal(p.id)+'(?![\\p{L}\\p{N}])','giu')})),
+  segments:current.segments.map(s=>{
+   const a=literal(s.from),b=literal(s.to),pair='(?:'+a+'\\s*[-–]?\\s*'+b+'|'+b+'\\s*[-–]?\\s*'+a+')'
+   // Exact uppercase identifiers also occur without the word "segment"; do not match unit cm.
+   return {from:s.from,to:s.to,keyword:new RegExp('(?:\\b(?:line|side|segment|diagonal|chord|radius|base|distance)\\s+|(?:रेखा|भुजा|विकर्ण)\\s*)'+pair+'(?![\\p{L}\\p{N}])','giu'),bare:new RegExp('(?<![\\p{L}\\p{N}])'+pair+'(?![\\p{L}\\p{N}])','gu'),label:nameMatcher(s.label)}
+  }),
+  angles:(current.angles??[]).map(a=>({vertex:a.vertex,re:new RegExp('(?:angle\\s+|कोण\\s*|∠)(?:'+[a.a+a.vertex+a.b,a.b+a.vertex+a.a].map(literal).join('|')+')(?![\\p{L}\\p{N}])','giu'),label:nameMatcher(a.label)})),
+ }
+ else built={names:pointableParts(current).map(nameMatcher).filter(Boolean)}
+ CAPTION_MATCHERS.set(current,built)
+ return built
+}
 /** Caption-only fallback. Match existing parts, never invent diagram content.
  * Caption arrival lacks word timestamps, so alignment is approximate.
  */
 export function inferCaptionFocus(current,delta,prior=''){
  if(!plain(current)||!POINTABLE.includes(current.type)||typeof delta!=='string'||!delta.trim())return null
- const before=String(prior).slice(-120),source=before+delta,labels=[]
- const seen=(pattern,flags='giu')=>Array.from(source.matchAll(new RegExp(pattern,flags))).some(m=>(m.index??0)+m[0].length>before.length)
- const named=value=>{const name=String(value??'').trim();return name.length>=2&&!emptyName(name)&&!/^\d+(?:\.\d+)?$/.test(name)&&seen('(?<![\\p{L}\\p{N}\\p{M}])'+literal(name)+'(?![\\p{L}\\p{N}\\p{M}])')}
+ const before=String(prior).slice(-120),source=before+delta,lower=source.toLowerCase(),labels=[]
+ // Only a match that ends in the new delta counts; earlier words were handled already.
+ const seen=re=>{for(const m of source.matchAll(re))if((m.index??0)+m[0].length>before.length)return true;return false}
+ const named=matcher=>Boolean(matcher)&&present(lower,matcher.name)&&seen(matcher.re)
+ const m=captionMatchers(current)
  if(current.type==='arrangement'){
-  const pattern=/(?:\b(?:chair|seat|position)\s*(?:number|no\.?)?\s*|(?:कुर्सी|सीट)\s*(?:नंबर|संख्या)?\s*)([0-9०-९]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|ek|do|teen|chaar|char|paanch|panch|chhe|saat|aath|nau|das|gyarah|barah|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|ग्यारह|बारह)(?![\p{L}\p{N}\p{M}])/giu
-  for(const m of source.matchAll(pattern)){if((m.index??0)+m[0].length<=before.length)continue;const i=seatNumber(m[1]);if(i>=1&&i<=current.items.length)labels.push('chair '+i)}
-  for(const item of current.items){const person=occupant(item.label);if(named(person))labels.push(person)}
+  for(const hit of source.matchAll(SEAT_PATTERN)){if((hit.index??0)+hit[0].length<=before.length)continue;const i=seatNumber(hit[1]);if(i>=1&&i<=current.items.length)labels.push('chair '+i)}
+  for(const person of m.people)if(named(person))labels.push(person.name)
  }else if(current.type==='geometry'){
   const points=[],segments=[],angles=[]
-  for(const p of current.points)if(seen('(?:\\b(?:point|vertex|angle)\\s+|(?:बिंदु|कोण)\\s*)'+literal(p.id)+'(?![\\p{L}\\p{N}])'))points.push(p.id)
-  for(const s of current.segments){
-   const a=literal(s.from),b=literal(s.to),pair='(?:'+a+'\\s*[-–]?\\s*'+b+'|'+b+'\\s*[-–]?\\s*'+a+')'
-   // Exact uppercase identifiers also occur without the word "segment"; do not match unit cm.
-   if(seen('(?:\\b(?:line|side|segment|diagonal|chord|radius|base|distance)\\s+|(?:रेखा|भुजा|विकर्ण)\\s*)'+pair+'(?![\\p{L}\\p{N}])')||seen('(?<![\\p{L}\\p{N}])'+pair+'(?![\\p{L}\\p{N}])','gu')||named(s.label))segments.push({from:s.from,to:s.to})
+  for(const p of m.points)if(present(lower,p.id)&&seen(p.re))points.push(p.id)
+  for(const s of m.segments){
+   const both=present(lower,s.from)&&present(lower,s.to)
+   if((both&&(seen(s.keyword)||(source.includes(s.from)&&source.includes(s.to)&&seen(s.bare))))||named(s.label))segments.push({from:s.from,to:s.to})
   }
   // Named polygons/triangles in captions: focus only edges present in the board.
-  for(const m of source.matchAll(/(?:triangle|त्रिभुज|ट्रायंगल|quadrilateral|trapezium|ट्रेपेज़ियम)\s+([A-Z]{3,4})(?![A-Z])/gu)){
-   if((m.index??0)+m[0].length<=before.length)continue
-   const ids=[...m[1]];if(!ids.every(id=>current.points.some(p=>p.id===id)))continue
+  for(const hit of source.matchAll(SHAPE_PATTERN)){
+   if((hit.index??0)+hit[0].length<=before.length)continue
+   const ids=[...hit[1]];if(!ids.every(id=>current.points.some(p=>p.id===id)))continue
    for(const id of ids)if(!points.includes(id))points.push(id)
    for(const s of current.segments)if(ids.includes(s.from)&&ids.includes(s.to))segments.push({from:s.from,to:s.to})
   }
-  for(const [i,a] of (current.angles??[]).entries()){
-   const names=[a.a+a.vertex+a.b,a.b+a.vertex+a.a].map(literal).join('|')
-   if(seen('(?:angle\\s+|कोण\\s*|∠)(?:'+names+')(?![\\p{L}\\p{N}])')||named(a.label))angles.push(i)
-  }
+  m.angles.forEach((a,i)=>{if((present(lower,a.vertex)&&seen(a.re))||named(a.label))angles.push(i)})
   if(points.length||segments.length||angles.length){try{const focus=points.length||segments.length?normalizePointAt({points:[...new Set(points)].slice(0,8),segments:segments.slice(0,6)},current):{};return {...focus,...(angles.length?{angles}:{})}}catch{return null}}
   return null
- }else for(const name of pointableParts(current))if(named(name))labels.push(name)
+ }else{
+  if(current.type==='steps'){
+   const steps=[]
+   for(const hit of source.matchAll(STEP_PATTERN)){if((hit.index??0)+hit[0].length<=before.length)continue;const i=seatNumber(hit[1]);if(i>=1&&i<=current.steps.length&&!steps.includes(i-1))steps.push(i-1)}
+   if(steps.length)return {steps:steps.slice(0,6)}
+  }
+  for(const name of m.names)if(named(name))labels.push(name.name)
+ }
  if(!labels.length)return null
  try{return normalizePointAt({labels:[...new Set(labels)].slice(0,6)},current)}catch{return null}
 }
@@ -252,3 +292,16 @@ export const BOARD_INSTRUCTION = `THE BOARD: the last visual you show stays pinn
 - steps, arrangement or equation: step (1-based); seating also labels such as Chair 5 or Bashir. Other visuals: labels (exact label, set name, bar label, column name or cell text) or cells (zero-based row and col).
 - note: optional, a few words such as "BD = 7, half of BC".
 One part per sentence, in speaking order, without pausing or announcing it; speak that sentence before the next point_at, never all at once. Keep pointing through a full solution. For a figure already on the board use point_at, not a focus visual; call show_visual only for a new visual, and keep the complete figure with its names and values rather than a calculation-only card. On a point_at error retry once with a simpler known part.`
+
+/**
+ * The board rules with fewer point_at calls (Cly 1.17.0, the voice default). Every point_at is a
+ * model round trip, and the Live API bills the whole session context again for each one. A part
+ * Cly names aloud lights up from the caption (inferCaptionFocus), so point_at is kept for parts
+ * that are not said by name.
+ */
+export const BOARD_INSTRUCTION_NAMED = `THE BOARD: the last visual you show stays pinned above the conversation while you speak. Explain it part by part, one part per sentence, in speaking order, and say each part's name aloud as it appears on the board: side AB, angle PQR, point M, the 8 cm side, chair 5, Bashir, a set, bar or column name, step 2; a one-letter name always with its kind: set A, bar B, column C. A part you name lights up automatically as you say it; do not call point_at for it.
+Call point_at, just before that sentence, only for a part you will not say by its board name:
+- figure: a line not drawn yet (an altitude, a diagonal: segments from, to; it appears dashed), or several sides at once.
+- table cells (zero-based row and col), a Venn region or number-line mark you describe by its value, a ratio part or equation term.
+- note: optional, a few words such as "BD = 7, half of BC".
+Never call point_at for every sentence and never several at once. Keep explaining through a full solution. For a figure already on the board use names or point_at, not a focus visual; call show_visual only for a new visual, and keep the complete figure with its names and values rather than a calculation-only card. On a point_at error retry once with a simpler known part.`

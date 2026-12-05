@@ -5,6 +5,8 @@ import { latestExplanationFeedback } from './personalization.mjs'
 import { lastGeometryIn, sanitizeVisuals, visualFence } from './visuals.mjs'
 import { requestedDiagram } from './reviewed-visuals.mjs'
 import { identityReply, isIdentityQuestion } from './conduct.mjs'
+import { usageSection } from './cost.mjs'
+import { cachedDiagramNote, diagramIn } from './visual-cache.mjs'
 
 export class ProviderError extends Error {
   constructor(code, message, status = 502) { super(message); this.name = 'ProviderError'; this.code = code; this.status = status }
@@ -67,7 +69,7 @@ export function buildTextRequest(question, message, history, options = {}) {
   const explanationFeedback = options.explanationFeedback === undefined
     ? latestExplanationFeedback(history, { hint: effectiveMode(question, options.mode) === 'hint' }) : options.explanationFeedback
   return {
-    systemInstruction: { parts: [{ text: buildTutorInstruction(question, { ...options, explanationFeedback }) }] },
+    systemInstruction: { parts: [{ text: [buildTutorInstruction(question, { ...options, explanationFeedback }), effectiveMode(question, options.mode) === 'hint' ? null : cachedDiagramNote(question, message)].filter(Boolean).join('\n\n') }] },
     contents: [...previous.map(turn => ({ role: turn.role, parts: [{ text: turn.text }] })), { role: 'user', parts: [{ text: message }] }],
     generationConfig: {
       maxOutputTokens: 4096,
@@ -112,7 +114,7 @@ function sleep(ms, signal) {
   })
 }
 
-export async function generateText(config, { question, dashboard, message, history = [], mode = 'explain', language = 'auto', teachingStyle = config.teachingStyle ?? 'moderate', learnerProfile, explanationFeedback, signal }, { fetchImpl = globalThis.fetch } = {}) {
+export async function generateText(config, { question, dashboard, message, history = [], mode = 'explain', language = 'auto', teachingStyle = config.teachingStyle ?? 'moderate', learnerProfile, explanationFeedback, signal, onUsage }, { fetchImpl = globalThis.fetch } = {}) {
   // "Which model are you?" is answered here, in Cly's own words, before any model sees it.
   if (isIdentityQuestion(message)) return identityReply(language, message, { scope: dashboard ? 'dashboard' : 'question' })
   if (config.provider === 'mock') return dashboard ? mockDashboardReply(dashboard) : mockReply(question, message, mode)
@@ -131,16 +133,21 @@ export async function generateText(config, { question, dashboard, message, histo
       // Visuals are validated against this question; homepage replies carry none.
       if (response.ok) {
         const payload = await boundedBody(response)
+        // Billed tokens count against the daily budget even when the answer below cannot be used.
+        const usage = payload?.usageMetadata ?? {}
+        const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined
+        try { if (typeof onUsage === 'function' && count(usage.totalTokenCount)) onUsage(usage.totalTokenCount) } catch {}
         const answer = parseTextResponse(payload)
         const hintOnly = effectiveMode(question ?? {}, mode) === 'hint'
-        let result = sanitizeVisuals(answer, dashboard ? null : hintOnly ? { ...question, mode: 'hint' } : question, { previousGeometry: dashboard || hintOnly ? null : lastGeometryIn(history.map(item => item?.contentMarkdown ?? item?.text)) })
-        if (!dashboard && !hintOnly && !result.includes('```cly-visual')) {
+        // A stored diagram counts as shown before this reply, so focus steps on it validate (history wins).
+        const shown = question?.cachedVisual ? visualFence(question.cachedVisual) : null
+        let result = sanitizeVisuals(answer, dashboard ? null : hintOnly ? { ...question, mode: 'hint' } : question, { previousGeometry: dashboard || hintOnly ? null : lastGeometryIn([shown, ...history.map(item => item?.contentMarkdown ?? item?.text)]) })
+        // A stored diagram the model was told is already shown goes in even beside other visuals (steps).
+        if (!dashboard && !hintOnly && (question?.cachedVisual ? !diagramIn(result) : !result.includes('```cly-visual'))) {
           const fallback = requestedDiagram(question, message)
           if (fallback) result = visualFence(fallback)+'\n\n'+result.replace(/(?:I(?: am|'m) unable to (?:display|show) (?:the |a )?(?:visual|diagram)(?: at the moment)?|I (?:cannot|can't) (?:display|show) (?:the |a )?(?:visual|diagram))[,.:]?\s*(?:but\s+)?/gi,'').trim()
         }
-        const usage = payload?.usageMetadata ?? {}
-        const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined
-        try { console.info(JSON.stringify({ event: 'cly_usage', surface: 'text', promptTokens: count(usage.promptTokenCount), outputTokens: count(usage.candidatesTokenCount), totalTokens: count(usage.totalTokenCount), cachedTokens: count(usage.cachedContentTokenCount), visualChars: [...result.matchAll(/```cly-visual[^\n]*\n([\s\S]*?)\n```/g)].reduce((n,m)=>n+m[1].length,0) })) } catch {}
+        try { console.info(JSON.stringify({ event: 'cly_usage', surface: 'text', section: dashboard ? 'dashboard' : usageSection(question), promptTokens: count(usage.promptTokenCount), outputTokens: count(usage.candidatesTokenCount), totalTokens: count(usage.totalTokenCount), cachedTokens: count(usage.cachedContentTokenCount), visualChars: [...result.matchAll(/```cly-visual[^\n]*\n([\s\S]*?)\n```/g)].reduce((n,m)=>n+m[1].length,0) })) } catch {}
         return result
       }
       const retryAfter = response.headers?.get?.('retry-after')
