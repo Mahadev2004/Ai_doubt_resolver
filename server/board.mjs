@@ -90,6 +90,8 @@ const ASCII=/^[\x00-\x7f]*$/
 const present=(lower,needle)=>!ASCII.test(needle)||lower.includes(needle.toLowerCase())
 function nameMatcher(value){
  const name=String(value??'').trim()
+ // A one-letter name (set A, bar B, column C) counts only after the kind of part it names.
+ if(/^\p{L}$/u.test(name))return {name,re:new RegExp('(?:\\b(?:set|bar|column|row|region|group|category|option|term|person|friend)\\s+|(?:सेट|बार|कॉलम)\\s*)'+literal(name)+'(?![\\p{L}\\p{N}\\p{M}])','giu')}
  if(name.length<2||emptyName(name)||/^\d+(?:\.\d+)?$/.test(name))return null
  return {name,re:new RegExp('(?<![\\p{L}\\p{N}\\p{M}])'+literal(name)+'(?![\\p{L}\\p{N}\\p{M}])','giu')}
 }
@@ -297,7 +299,7 @@ One part per sentence, in speaking order, without pausing or announcing it; spea
  * Cly names aloud lights up from the caption (inferCaptionFocus), so point_at is kept for parts
  * that are not said by name.
  */
-export const BOARD_INSTRUCTION_NAMED = `THE BOARD: the last visual you show stays pinned above the conversation while you speak. Explain it part by part, one part per sentence, in speaking order, and say each part's name aloud as it appears on the board: side AB, angle PQR, point M, the 8 cm side, chair 5, Bashir, a set, bar or column name, step 2. A part you name lights up automatically as you say it; do not call point_at for it.
+export const BOARD_INSTRUCTION_NAMED = `THE BOARD: the last visual you show stays pinned above the conversation while you speak. Explain it part by part, one part per sentence, in speaking order, and say each part's name aloud as it appears on the board: side AB, angle PQR, point M, the 8 cm side, chair 5, Bashir, a set, bar or column name, step 2; a one-letter name always with its kind: set A, bar B, column C. A part you name lights up automatically as you say it; do not call point_at for it.
 Call point_at, just before that sentence, only for a part you will not say by its board name:
 - figure: a line not drawn yet (an altitude, a diagonal: segments from, to; it appears dashed), or several sides at once.
 - table cells (zero-based row and col), a Venn region or number-line mark you describe by its value, a ratio part or equation term.

@@ -210,7 +210,8 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
       if (!VOICES.includes(voice)) throw new AppError(400, 'INVALID_VOICE', 'Choose a supported voice.')
       if (config.provider === 'mock') throw new AppError(409, 'MOCK_VOICE_UNAVAILABLE', 'Mock mode tests the interface and saved records. Connect Gemini to test real voice.')
       if (!config.apiKey) throw new AppError(503, 'GEMINI_KEY_MISSING', 'Set GEMINI_API_KEY on the server and restart Cly before starting voice.')
-      available(session.userId); rate(`voice:${session.userId}`, 10)
+      // Checked here too, so the learner sees the daily-limit message; a WebSocket refusal has no text.
+      available(session.userId); withinBudget(session.userId); rate(`voice:${session.userId}`, 10)
       const now = Date.now()
       for (const [ticket, item] of tickets) if (item.expiresAt < now || item.sessionToken === session.token) tickets.delete(ticket)
       const ticket = randomBytes(32).toString('base64url')
@@ -465,7 +466,8 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
       if (!VOICES.includes(voice)) throw new AppError(400, 'INVALID_VOICE', 'Choose a supported voice.')
       if (config.provider === 'mock') throw new AppError(409, 'MOCK_VOICE_UNAVAILABLE', 'Mock mode tests the interface and saved references. Set CLY_PROVIDER=gemini and a Gemini API key to test real voice.')
       if (!config.apiKey) throw new AppError(503, 'GEMINI_KEY_MISSING', 'Set GEMINI_API_KEY on the server and restart Cly before starting voice.')
-      available(session.userId); rate(`voice:${session.userId}`, 10)
+      // Checked here too, so the learner sees the daily-limit message; a WebSocket refusal has no text.
+      available(session.userId); withinBudget(session.userId); rate(`voice:${session.userId}`, 10)
       const now = Date.now()
       for (const [ticket, item] of tickets) if (item.expiresAt < now) tickets.delete(ticket)
       // Replace unused tickets for this session; a repeated button press cannot grow memory.
