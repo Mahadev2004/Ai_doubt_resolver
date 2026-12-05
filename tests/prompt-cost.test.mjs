@@ -46,3 +46,14 @@ test('usage records name the section', () => {
   assert.equal(usageSection({ section: 'dilr' }), 'DILR')
   assert.equal(usageSection({}), 'general')
 })
+
+test('billed tokens count against the daily budget even when the reply is cut short', async () => {
+  const { generateText, ProviderError } = await import('../server/provider.mjs')
+  const counted = []
+  const payload = { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"answer":"Half' }] } }], usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 300, totalTokenCount: 1200 } }
+  const fetchImpl = async () => new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } })
+  const config = { provider: 'gemini', apiKey: 'test-key', textModel: 'test-model', textTimeoutMs: 5000 }
+  const question = { id: 'q-budget', topic: 'Averages', stem: 'Find the average of 2, 4 and 6.' }
+  await assert.rejects(generateText(config, { question, message: 'Explain fully.', onUsage: tokens => counted.push(tokens) }, { fetchImpl }), error => error instanceof ProviderError && error.code === 'GEMINI_INCOMPLETE')
+  assert.deepEqual(counted, [1200])
+})
