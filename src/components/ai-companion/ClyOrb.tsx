@@ -82,6 +82,8 @@ export function ClyOrb({
    */
   levelRef?: { current: number }
   className?: string
+  voice?: string
+  paused?: boolean
 }) {
   const stageRef = useRef<HTMLDivElement | null>(null)
   const haloRef = useRef<HTMLDivElement | null>(null)

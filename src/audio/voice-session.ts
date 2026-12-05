@@ -3,7 +3,7 @@ import { decodePcm16, encodePcm16, MAX_INPUT_BACKLOG, MAX_SKIPPED_CHUNKS, nextPl
 
 export type VoiceState = 'idle' | 'starting' | 'listening' | 'thinking' | 'speaking' | 'ending'
 export type VoiceEvent = { type: string; [key: string]: unknown }
-export type VoiceCallbacks = { onState: (state: VoiceState) => void; onEvent: (event: VoiceEvent) => void; onError: (message: string) => void; onEnd: () => void; level: { current: number } }
+export type VoiceCallbacks = { onState: (state: VoiceState) => void; onEvent: (event: VoiceEvent) => void; onError: (message: string) => void; onEnd: () => void; level: { current: number }; playbackLevel?: { current: number } }
 type Runtime = {
   getMedia: () => Promise<MediaStream>
   context: (rate?: number) => AudioContext
@@ -47,6 +47,7 @@ export class ClyVoiceSession {
   async start(getTicket: () => Promise<{ wsPath: string }>): Promise<void> {
     if (this.live || this.ending) return
     this.guided.reset()
+    this.resetPlaybackLevel()
     this.providerFinished=false
     this.replyHeld=false
     const generation = ++this.generation
@@ -191,6 +192,7 @@ export class ClyVoiceSession {
     const live = this.live
     if (!live?.output || !live.sources.size || this.paused) return
     this.paused = true
+    this.resetPlaybackLevel()
     this.callbacks.onEvent({ type:'guided_pause', paused:true })
     void live.output.suspend().catch(() => this.resumePlayback())
     // A bounded pause avoids breaking the existing 30-second audio queue limit.
@@ -222,7 +224,12 @@ export class ClyVoiceSession {
 
   fail(message: string) { this.callbacks.onError(message); this.stop() }
 
+  private resetPlaybackLevel() {
+    if (this.callbacks.playbackLevel) this.callbacks.playbackLevel.current = 0
+  }
+
   clearPlayback(live: Resources) {
+    this.resetPlaybackLevel()
     for (const source of live.sources) { source.onended = null; try { source.stop() } catch { /* already stopped */ } try { source.disconnect() } catch { /* already disconnected */ } }
     live.sources.clear()
     live.nextPlayAt = live.output?.currentTime ?? 0
@@ -281,7 +288,7 @@ export class ClyVoiceSession {
     const source = live.output.createBufferSource()
     source.buffer = buffer; source.connect(live.replyMeter)
     live.sources.add(source)
-    source.onended = () => { live.sources.delete(source); try { source.disconnect() } catch { /* stopped */ } if (current() && !live.sources.size) { this.guided.tick(live.output?.currentTime ?? live.nextPlayAt); this.callbacks.onState('listening') } }
+    source.onended = () => { live.sources.delete(source); try { source.disconnect() } catch { /* stopped */ } if (current() && !live.sources.size) { this.resetPlaybackLevel(); this.guided.tick(live.output?.currentTime ?? live.nextPlayAt); this.callbacks.onState('listening') } }
     source.start(when)
     live.nextPlayAt = when + buffer.duration
     this.callbacks.onState('speaking')
@@ -289,15 +296,25 @@ export class ClyVoiceSession {
 
   private meter(live: Resources, current: () => boolean) {
     const samples = new Uint8Array(512)
-    const frame = () => {
+    let lastSample = -Infinity
+    const frame = (now = 0) => {
       if (!current()) return
+      // Board timing stays on the original playback clock and frame cadence.
       this.guided.tick(live.output?.currentTime ?? 0)
-      const node = live.sources.size ? live.replyMeter : live.micMeter
-      if (node) {
-        node.getByteTimeDomainData(samples)
-        let power = 0
-        for (const value of samples) power += ((value - 128) / 128) ** 2
-        this.callbacks.level.current = Math.min(1, Math.sqrt(power / samples.length) * 5)
+      const playing = live.sources.size > 0 && !this.paused && !this.replyHeld && live.output?.state === 'running'
+      if (!playing) this.resetPlaybackLevel()
+      // Reuse the existing analyser and its allocated sample buffer, at 20 Hz.
+      if (now - lastSample >= 50) {
+        lastSample = now
+        const node = live.sources.size ? live.replyMeter : live.micMeter
+        if (node) {
+          node.getByteTimeDomainData(samples)
+          let power = 0
+          for (const value of samples) power += ((value - 128) / 128) ** 2
+          const level = Math.min(1, Math.sqrt(power / samples.length) * 5)
+          this.callbacks.level.current = level
+          if (playing && this.callbacks.playbackLevel) this.callbacks.playbackLevel.current = level
+        }
       }
       live.frame = this.runtime.frame(frame)
     }
