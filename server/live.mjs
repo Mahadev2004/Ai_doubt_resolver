@@ -7,9 +7,11 @@ import { validActiveSeconds } from './tone.mjs';
 import { teachingStyleInstruction } from './teaching-style.mjs';
 import { normalizeMathTranscript } from '../src/lib/math-transcript.mjs';
 import { SHOW_VISUAL_DECLARATION, SHOW_VISUAL_KEYS, lastGeometryIn, logVisual, visualFence, visualTracker } from './visuals.mjs';
-import { BOARD_INSTRUCTION, POINT_AT_DECLARATION, POINT_AT_KEYS, POINT_LIMITS } from './board.mjs';
+import { BOARD_INSTRUCTION, BOARD_INSTRUCTION_NAMED, POINT_AT_DECLARATION, POINT_AT_KEYS, POINT_LIMITS } from './board.mjs';
 import { createBoardSession } from './board-session.mjs';
 import { isStopCommand, isUncertainForeignCaption } from './voice-controls.mjs';
+import { VOICE_COST_DEFAULTS } from './cost.mjs';
+export { VOICE_COST_DEFAULTS };
 
 // Original Cly implementation of the public Gemini Live protocol. No Mark code.
 /**
@@ -38,6 +40,8 @@ const TOOL_NAME = 'get_progress_summary';
 const MATH_TOOL_NAME = 'show_math';
 const VISUAL_TOOL_NAME = SHOW_VISUAL_DECLARATION.name;
 const TONE_TOOL_NAME = 'get_teaching_tone';
+// Base64 of 16-bit PCM that is all zeros: what the near-voice gate sends between speech.
+const SILENT_PCM = /^A+={0,2}$/;
 const POINT_TOOL_NAME = POINT_AT_DECLARATION.name;
 
 class LiveInputError extends Error {
@@ -199,14 +203,21 @@ function normalizeHistory(history = []) {
   return turns;
 }
 
-export function buildLiveSetup({ model, voice, systemInstruction, history = [], visuals = false, adaptiveTone = false }) {
+/** Cost controls for a voice session (Cly 1.17.0): see server/cost.mjs. */
+const TONE_NOTE = 'Adaptive tone: your starting teaching attitude is the teaching style above. It can change while you teach: a math, visual or point_at tool response with toneChanged, or a typed turn starting with [Tone update], carries the new style; apply it at the next natural boundary. It changes delivery only, never the speaker, pace, question access or accuracy. Never announce it, never reply to the note itself, and never interrupt or restart audio to change tone.'
+
+export function buildLiveSetup({ model, voice, systemInstruction, history = [], visuals = false, adaptiveTone = false, toneTool = VOICE_COST_DEFAULTS.toneTool, pointAt = VOICE_COST_DEFAULTS.pointAt, triggerTokens = VOICE_COST_DEFAULTS.triggerTokens, targetTokens = VOICE_COST_DEFAULTS.targetTokens }) {
   const id = String(model ?? '').replace(/^models\//, '');
   if (!/^gemini-[a-z0-9.-]+$/.test(id) || id.length > 100) throw new TypeError('Invalid model.');
   if (!/^[A-Za-z]{2,30}$/.test(voice ?? '')) throw new TypeError('Invalid voice.');
   if (typeof systemInstruction !== 'string' || !systemInstruction.trim() || systemInstruction.length > 65536) throw new TypeError('Invalid tutor instructions.');
   const turns = normalizeHistory(history);
-  if (visuals) systemInstruction += `\n${BOARD_INSTRUCTION}`;
-  if (adaptiveTone) systemInstruction += '\nAdaptive tone: call get_teaching_tone once before each genuine learner response, and apply its latest style (or a teachingTone returned by show_math or show_visual) at the next natural boundary. It changes delivery only, never the speaker, pace, question access or accuracy. Never announce it or interrupt or restart audio to change tone.';
+  if (visuals) systemInstruction += `\n${pointAt === 'every' ? BOARD_INSTRUCTION : BOARD_INSTRUCTION_NAMED}`;
+  const withToneTool = adaptiveTone && toneTool === true;
+  if (withToneTool) systemInstruction += '\nAdaptive tone: call get_teaching_tone once before each genuine learner response, and apply its latest style (or a teachingTone returned by show_math or show_visual) at the next natural boundary. It changes delivery only, never the speaker, pace, question access or accuracy. Never announce it or interrupt or restart audio to change tone.';
+  else if (adaptiveTone) systemInstruction += `\n${TONE_NOTE}`;
+  const trigger = Number.isSafeInteger(triggerTokens) && triggerTokens >= 4000 ? Math.min(triggerTokens, 120000) : 0;
+  const target = trigger && Number.isSafeInteger(targetTokens) && targetTokens >= 1000 ? Math.min(targetTokens, trigger - 1000) : 0;
   const setup = {
     model: `models/${id}`,
     generationConfig: {
@@ -221,7 +232,7 @@ export function buildLiveSetup({ model, voice, systemInstruction, history = [], 
       automaticActivityDetection: { disabled: false, prefixPaddingMs: 200, silenceDurationMs: 650 },
       activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
     },
-    contextWindowCompression: { slidingWindow: {} },
+    contextWindowCompression: trigger ? { triggerTokens: trigger, slidingWindow: target ? { targetTokens: target } : {} } : { slidingWindow: {} },
     tools: [{ functionDeclarations: [{
       name: TOOL_NAME,
       description: "Read the signed-in learner's recorded Cly progress and summary, only when the learner asks about their progress.",
@@ -235,7 +246,7 @@ export function buildLiveSetup({ model, voice, systemInstruction, history = [], 
         latex: { type: 'STRING', description: 'Valid LaTeX math without delimiters; use aligned for related steps. At most 2000 characters.' },
         caption: { type: 'STRING', description: 'Optional short plain-text label, at most 160 characters.' },
       }, required: ['latex'] },
-    }, ...(visuals ? [SHOW_VISUAL_DECLARATION, POINT_AT_DECLARATION] : []), ...(adaptiveTone ? [{ name: TONE_TOOL_NAME, description: 'Read the current time-based teaching attitude for this question. Call once before answering a new learner doubt. Apply its delivery instructions without changing the speaker or announcing the tool. Math and visual tool responses also carry the current tone; apply any change at the next natural step.', behavior: 'BLOCKING', parameters: { type: 'OBJECT', properties: {} } }] : [])] }],
+    }, ...(visuals ? [SHOW_VISUAL_DECLARATION, POINT_AT_DECLARATION] : []), ...(withToneTool ? [{ name: TONE_TOOL_NAME, description: 'Read the current time-based teaching attitude for this question. Call once before answering a new learner doubt. Apply its delivery instructions without changing the speaker or announcing the tool. Math and visual tool responses also carry the current tone; apply any change at the next natural step.', behavior: 'BLOCKING', parameters: { type: 'OBJECT', properties: {} } }] : [])] }],
   };
   if (turns.length) setup.historyConfig = { initialHistoryInClientContent: true };
   return { setup, turns };
@@ -290,6 +301,7 @@ export function attachLiveSession(client, options) {
     apiKey, model, voice, systemInstruction, history = [], getProgress, visualQuestion = null,
     getTeachingTone, initialActiveSeconds, onTranscript, onDone, upstreamFactory = (url, config) => new WebSocket(url, config),
   } = options;
+  const cost = { ...VOICE_COST_DEFAULTS, ...Object.fromEntries(Object.entries(options.cost ?? {}).filter(([, value]) => value !== undefined)) };
   let upstream;
   const startedAt=Date.now();let readyAt=null;let usageReports=0;let diagnosticCount=0;
   let closing = false;
@@ -309,6 +321,7 @@ export function attachLiveSession(client, options) {
   let inputPackets = 0;
   let inputWindowAt = Date.now();
   let userText = '';
+  let typedText = '';
   // Keep provider deltas verbatim until the full turn can be normalized. A
   // display call can arrive across several captions, including inside a TeX command.
   let assistantRawText = '';
@@ -362,9 +375,26 @@ export function attachLiveSession(client, options) {
   let pointCalls = 0;
   let activeSeconds = validActiveSeconds(initialActiveSeconds) ? initialActiveSeconds : undefined;
   const adaptiveTone = typeof getTeachingTone === 'function';
+  // The per-reply tone tool is optional (VOICE_COST_DEFAULTS.toneTool); without it the tone the
+  // instructions started with is tracked here and a change rides on the next tool response or typed turn.
+  const toneTool = adaptiveTone && cost.toneTool === true;
+  let toneSent = null;
+  function toneStyle() {
+    if (!adaptiveTone) return null;
+    try { return getTeachingTone(activeSeconds) ?? null; } catch { return null; }
+  }
+  toneSent = toneStyle();
   function currentTone() {
-    if (!adaptiveTone) return {};
-    try { const style = getTeachingTone(activeSeconds); return { teachingTone: style, delivery: teachingStyleInstruction(style) }; } catch { return {}; }
+    const style = toneStyle();
+    if (!style) return {};
+    const changed = style !== toneSent;
+    toneSent = style;
+    return { teachingTone: style, delivery: teachingStyleInstruction(style), ...(changed && !toneTool ? { toneChanged: true } : {}) };
+  }
+  /** Only a changed tone: added to frequent responses (point_at) and typed turns without repeating it. */
+  function toneChange() {
+    const style = toneStyle();
+    return style && style !== toneSent ? currentTone() : null;
   }
   let progressCalls = 0;
   const toolResults = new Map();
@@ -377,6 +407,27 @@ export function attachLiveSession(client, options) {
     if (droppedFrames++ === 0) try { console.info(JSON.stringify({ event: 'cly_voice_input_dropped', kind })) } catch {}
   }
   let setupData;
+  // Silence is not streamed (Cly 1.17.0). The near-voice gate sends all-zero frames between speech;
+  // every streamed second stays in the Live context (about 25 tokens a second) and is billed again
+  // on each later turn. After silenceHoldMs of zeros (longer than the provider's 650 ms end-of-speech
+  // silence, so turns still end) the stream is paused with audioStreamEnd; the next frame with
+  // sound resumes it, preceded by the last silent frame.
+  const silenceHoldMs = Number.isFinite(cost.silenceHoldMs) && cost.silenceHoldMs > 0 ? Math.max(800, cost.silenceHoldMs) : 0;
+  let silentMs = 0, audioPaused = false, lastSilent = null, pausedMs = 0;
+  function forwardAudio(input) {
+    const silent = silenceHoldMs > 0 && SILENT_PCM.test(input.data);
+    if (!silent) {
+      if (audioPaused && lastSilent) sendUpstream({ realtimeInput: { audio: { data: lastSilent, mimeType: 'audio/pcm;rate=16000' } } });
+      audioPaused = false; silentMs = 0; lastSilent = null;
+      sendUpstream({ realtimeInput: { audio: { data: input.data, mimeType: 'audio/pcm;rate=16000' } } });
+      return;
+    }
+    const ms = input.byteLength / 32;
+    if (audioPaused) { pausedMs += ms; lastSilent = input.data; return; }
+    silentMs += ms;
+    sendUpstream({ realtimeInput: { audio: { data: input.data, mimeType: 'audio/pcm;rate=16000' } } });
+    if (silentMs >= silenceHoldMs) { audioPaused = true; sendUpstream({ realtimeInput: { audioStreamEnd: true } }); }
+  }
 
   function sendClient(event) {
     if (closed || client.readyState !== OPEN) return false;
@@ -418,7 +469,7 @@ export function attachLiveSession(client, options) {
 
   async function flushTranscripts(interrupted = false) {
     const user = userText; const assistant = assistantRawText; const math = assistantMath; const cancelledMath = cancelledAssistantMath;
-    userText = ''; assistantRawText = ''; assistantMath = []; cancelledAssistantMath = []; visuals.reset(); board.endTurn();
+    userText = ''; typedText = ''; assistantRawText = ''; assistantMath = []; cancelledAssistantMath = []; visuals.reset(); board.endTurn();
     // Save the learner before the answer even when captions arrived out of order.
     if (user) await persist('USER', user, false);
     if (assistant || math.length) await persist('ASSISTANT', assistant, interrupted, math, cancelledMath);
@@ -478,15 +529,15 @@ export function attachLiveSession(client, options) {
   }
 
   async function handleTools(toolCall) {
-    const counted = call => !(adaptiveTone && call?.name === TONE_TOOL_NAME) && !(visualQuestion && call?.name === POINT_TOOL_NAME);
-    if (!Array.isArray(toolCall?.functionCalls) || toolCall.functionCalls.length > 4 || toolCalls + toolCall.functionCalls.filter(counted).length > 48 || toneCalls + toolCall.functionCalls.filter(call => call?.name === TONE_TOOL_NAME && adaptiveTone).length > 32 || pointCalls + toolCall.functionCalls.filter(call => visualQuestion && call?.name === POINT_TOOL_NAME).length > POINT_LIMITS.perSession) {
+    const counted = call => !(toneTool && call?.name === TONE_TOOL_NAME) && !(visualQuestion && call?.name === POINT_TOOL_NAME);
+    if (!Array.isArray(toolCall?.functionCalls) || toolCall.functionCalls.length > 4 || toolCalls + toolCall.functionCalls.filter(counted).length > 48 || toneCalls + toolCall.functionCalls.filter(call => call?.name === TONE_TOOL_NAME && toneTool).length > 32 || pointCalls + toolCall.functionCalls.filter(call => visualQuestion && call?.name === POINT_TOOL_NAME).length > POINT_LIMITS.perSession) {
       void finish('tool_limit', { code: 'LIVE_TOOL_LIMIT', message: 'The voice session requested too many display or progress operations. Start voice again to continue.' });
       return;
     }
     const responses = [];
     for (const call of toolCall.functionCalls) {
-      if (adaptiveTone && call?.name === TONE_TOOL_NAME) toneCalls += 1; else if (visualQuestion && call?.name === POINT_TOOL_NAME) pointCalls += 1; else toolCalls += 1;
-      if (!plainObject(call) || !/^[A-Za-z0-9_.:-]{1,160}$/.test(call.id ?? '') || ![TOOL_NAME, MATH_TOOL_NAME, ...(visualQuestion ? [VISUAL_TOOL_NAME, POINT_TOOL_NAME] : []), ...(adaptiveTone ? [TONE_TOOL_NAME] : [])].includes(call.name)) {
+      if (toneTool && call?.name === TONE_TOOL_NAME) toneCalls += 1; else if (visualQuestion && call?.name === POINT_TOOL_NAME) pointCalls += 1; else toolCalls += 1;
+      if (!plainObject(call) || !/^[A-Za-z0-9_.:-]{1,160}$/.test(call.id ?? '') || ![TOOL_NAME, MATH_TOOL_NAME, ...(visualQuestion ? [VISUAL_TOOL_NAME, POINT_TOOL_NAME] : []), ...(toneTool ? [TONE_TOOL_NAME] : [])].includes(call.name)) {
         void finish('invalid_tool', { code: 'LIVE_TOOL_REJECTED', message: 'The voice session requested an unsupported action. Start voice again to continue.' });
         return;
       }
@@ -516,7 +567,7 @@ export function attachLiveSession(client, options) {
           if (visualQuestion.mode === 'hint') throw new Error('hint_visual_restricted');
           // The panel lights this up when the audio queued before it has played: as the sentence starts.
           board.pointAt(args, call.id);
-          response = { id: call.id, name: POINT_TOOL_NAME, response: { highlighted: true, parts: board.parts() } };
+          response = { id: call.id, name: POINT_TOOL_NAME, response: { highlighted: true, parts: board.parts(), ...(toneChange() ?? {}) } };
         } catch (error) {
           const reason = String(error?.message || 'invalid').slice(0, 60);
           logVisual('voice', 'point_missed', { type: board.visual?.type, reason });
@@ -553,6 +604,8 @@ export function attachLiveSession(client, options) {
           if (!checked.visual) throw new Error(checked.reason);
           const visual = board.shown(checked.visual, call.id);
           logVisual('voice', 'shown', { type: spec.type });
+          // A whole diagram the learner asked for is kept for every learner (server/visual-cache.mjs).
+          try { options.onVisual?.(visual, userText || typedText); } catch {}
           // Stored in the reply itself as a fenced block, so the panel draws it live and after reload.
           assistantRawText += `${assistantRawText && !assistantRawText.endsWith('\n') ? '\n\n' : ''}${visualFence(visual)}\n\n`;
           outputActive = true;
@@ -616,9 +669,11 @@ export function attachLiveSession(client, options) {
     if (event.error) { void finish('provider_error', safeLiveError(event.error)); return; }
     if (event.usageMetadata) {
       const usage = event.usageMetadata;
+      // Each report is one billed model turn (the whole context again); the daily budget counts it.
+      try { if (Number.isSafeInteger(usage.totalTokenCount) && usage.totalTokenCount > 0) options.onUsage?.(usage.totalTokenCount); } catch {}
       const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
       const details=value=>Array.isArray(value)?value.slice(0,12).flatMap(d=>['TEXT','AUDIO','IMAGE','VIDEO','DOCUMENT'].includes(d?.modality)&&count(d.tokenCount)!==undefined?[{modality:d.modality,tokens:d.tokenCount}]:[]):undefined;
-      try { console.info(JSON.stringify({ event: 'cly_usage', surface: 'voice', model, report:++usageReports, promptTokens: count(usage.promptTokenCount), outputTokens: count(usage.responseTokenCount ?? usage.candidatesTokenCount), totalTokens: count(usage.totalTokenCount), cachedTokens: count(usage.cachedContentTokenCount), thinkingTokens:count(usage.thoughtsTokenCount),toolUsePromptTokens:count(usage.toolUsePromptTokenCount),promptDetails:details(usage.promptTokensDetails),outputDetails:details(usage.responseTokensDetails??usage.candidatesTokensDetails),toolDetails:details(usage.toolUsePromptTokensDetails) })) } catch {}
+      try { console.info(JSON.stringify({ event: 'cly_usage', surface: 'voice', section: options.section ?? 'general', model, report:++usageReports, promptTokens: count(usage.promptTokenCount), outputTokens: count(usage.responseTokenCount ?? usage.candidatesTokenCount), totalTokens: count(usage.totalTokenCount), cachedTokens: count(usage.cachedContentTokenCount), thinkingTokens:count(usage.thoughtsTokenCount),toolUsePromptTokens:count(usage.toolUsePromptTokenCount),promptDetails:details(usage.promptTokensDetails),outputDetails:details(usage.responseTokensDetails??usage.candidatesTokensDetails),toolDetails:details(usage.toolUsePromptTokensDetails) })) } catch {}
     }
     if (Array.isArray(event.toolCallCancellation?.ids)) {
       const ids = event.toolCallCancellation.ids.filter(id => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(id)).slice(0, 48);
@@ -733,7 +788,7 @@ export function attachLiveSession(client, options) {
         return;
       }
       inputBudget -= input.byteLength;
-      sendUpstream({ realtimeInput: { audio: { data: input.data, mimeType: 'audio/pcm;rate=16000' } } });
+      forwardAudio(input);
     } else {
       markActive();
       pendingInputs += 1;
@@ -760,9 +815,12 @@ export function attachLiveSession(client, options) {
         if (assistantRawText || assistantMath.length) {
           await flushTranscripts(true);
         } else if (userText) await flushTranscripts(false);
-        board.typed(input.text);
+        board.typed(input.text); typedText = input.text;
         await persist('USER', input.text, false);
-        if (!closing) sendUpstream({ clientContent: { turns: [{ role: 'user', parts: [{ text: input.text }] }], turnComplete: true } });
+        // A tone change since the last tool response travels with the typed turn (no tool round trip).
+        const tone = toneTool ? null : toneChange();
+        const text = tone ? `[Tone update: ${tone.delivery}]\n${input.text}` : input.text;
+        if (!closing) sendUpstream({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true } });
       }).catch(() => { void finish('save_failed', { code: 'LIVE_SAVE_FAILED', message: 'The voice message could not be saved. Check the conversation and try again.' }); }).finally(() => { pendingInputs -= 1; });
     }
   });
@@ -775,7 +833,7 @@ export function attachLiveSession(client, options) {
       return { close: finish };
     }
     if (typeof getProgress !== 'function' || typeof onTranscript !== 'function') throw new TypeError('Missing callbacks.');
-    setupData = buildLiveSetup({ model, voice, systemInstruction, history, visuals: Boolean(visualQuestion), adaptiveTone });
+    setupData = buildLiveSetup({ model, voice, systemInstruction, history, visuals: Boolean(visualQuestion), adaptiveTone, toneTool: cost.toneTool, pointAt: cost.pointAt, triggerTokens: cost.triggerTokens, targetTokens: cost.targetTokens });
     // The key is used only by this server connection. Never log this URL or
     // forward provider error text, which can include connection details.
     upstream = upstreamFactory(`${LIVE_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
