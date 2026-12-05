@@ -16,6 +16,9 @@ import { normalizeTeachingStyle } from './teaching-style.mjs'
 import { resolveQuestionTone, validActiveSeconds } from './tone.mjs'
 import { assessTutorMessage } from './conduct.mjs'
 import { latestExplanationFeedback } from './personalization.mjs'
+import { usageDay, usageSection } from './cost.mjs'
+import { diagramIn, rememberDiagram, withCachedVisual } from './visual-cache.mjs'
+import { questionFingerprint } from './reviewed-visuals.mjs'
 
 const PREFIX = '/api/cly'
 const MAX_BODY = 98_304
@@ -27,7 +30,7 @@ function keys(body, allowed) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !allowed.includes(key))) throw new AppError(400, 'INVALID_INPUT', 'The request has unexpected fields.')
 }
 function string(value, max = 2000, name = 'value') {
-  if (typeof value !== 'string' || !value.trim() || value.length > max || /\u0000/.test(value)) throw new AppError(400, 'INVALID_INPUT', `${name} is missing or too long.`)
+  if (typeof value !== 'string' || !value.trim() || value.length > max || /\x00/.test(value)) throw new AppError(400, 'INVALID_INPUT', `${name} is missing or too long.`)
   return value.trim()
 }
 function language(value) { if (value !== undefined && !['auto', 'en', 'hi'].includes(value)) throw new AppError(400, 'INVALID_INPUT', 'Choose English, Hindi/Hinglish, or automatic language.'); return value || 'auto' }
@@ -145,6 +148,20 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
     return { conversation: value, messages: store.visibleMessages(userId, value.id), progress: store.getProgress(userId), retryableMessageId: store.getRetryTarget(userId, value.id)?.messageId ?? null }
   }
   function available(userId) { if (active.has(userId)) throw new AppError(409, 'BUSY', 'End the current voice session or wait for the reply before starting another.') }
+  // Per-learner daily token budget (CLY_DAILY_TOKENS, off by default; Cly 1.17.0). Checked before a
+  // reply or voice session starts; a voice session already running finishes normally.
+  function withinBudget(userId) {
+    if (!config.dailyTokens || typeof store.dailyTokens !== 'function') return
+    if (store.dailyTokens(userId, usageDay()) >= config.dailyTokens) throw new AppError(429, 'DAILY_LIMIT', 'You have used today’s Cly limit. It resets at midnight UTC (5:30 AM IST).')
+  }
+  /** Keeps the first validated diagram of a question for every learner, or counts a reuse of it. */
+  function reuseDiagram(question, message, answer, requestedMode) {
+    try {
+      if (question.cachedVisual) { if (diagramIn(answer)) store.countCachedVisualUse?.(questionFingerprint(question)) }
+      else rememberDiagram(store, question, message, diagramIn(answer), effectiveMode(question, requestedMode))
+    } catch {}
+  }
+  const countUsage = userId => tokens => { try { if (config.dailyTokens && typeof store.addDailyTokens === 'function') store.addDailyTokens(userId, usageDay(), tokens) } catch {} }
   function dashboardAccess(session) {
     if (config.mode !== 'demo' && !session.dashboard) throw new AppError(403, 'DASHBOARD_ACCESS', 'Open Cly from your signed-in dashboard to refresh access.')
   }
@@ -225,7 +242,7 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
       if (store.getDashboardTurnResult(session.userId, value.id, clientTurnId)) return json(res, 200, dashboardView(session, value))
       summary = body.intent === 'summary' || isSummaryRequest(message)
     }
-    available(session.userId); rate(`turn:${session.userId}`, 30)
+    available(session.userId); if (!summary) withinBudget(session.userId); rate(`turn:${session.userId}`, 30)
     const boundary = assessTutorMessage(message, { language: selectedLanguage, scope: 'dashboard' })
     if (boundary) throw new AppError(422, 'CONVERSATION_BOUNDARY', boundary.reply)
     const controller = new AbortController()
@@ -236,7 +253,7 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
     try {
       const overview = dashboardOverview(session)
       const history = store.listDashboardMessages(session.userId, value.id)
-      const answer = summary ? overview.summary : await textProvider(config, { dashboard: overview, message, history: retry ? history.slice(0, -2) : history, language: selectedLanguage, teachingStyle: style, learnerProfile, signal: controller.signal })
+      const answer = summary ? overview.summary : await textProvider(config, { dashboard: overview, message, history: retry ? history.slice(0, -2) : history, language: selectedLanguage, teachingStyle: style, learnerProfile, signal: controller.signal, onUsage: countUsage(session.userId) })
       if (controller.signal.aborted || !store.getSession(session.token)) return json(res, 409, { error: { code: 'CANCELLED', message: 'This reply was stopped because the session changed.' } })
       if (retry) store.commitDashboardReplyRetry(session.userId, value.id, clientTurnId, messageId, answer)
       else store.commitDashboardTurn(session.userId, value.id, clientTurnId, { userText: message, assistantText: answer, mode: summary ? 'SUMMARY' : 'TEXT' })
@@ -380,7 +397,7 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
       }
       const target = store.getRetryTarget(session.userId, value.id)
       if (!target || target.messageId !== messageId) throw new AppError(409, 'RETRY_UNAVAILABLE', 'Only the latest completed text reply can be tried again.')
-      available(session.userId); rate(`turn:${session.userId}`, 30)
+      available(session.userId); withinBudget(session.userId); rate(`turn:${session.userId}`, 30)
       const boundary = assessTutorMessage(target.message, { language: selectedLanguage, scope: 'question' })
       if (boundary) throw new AppError(422, 'CONVERSATION_BOUNDARY', boundary.reply)
       const controller = new AbortController()
@@ -394,7 +411,9 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
         const originalHistory = store.listMessages(session.userId, value.id)
         const history = originalHistory.slice(0, -2).filter(item => target.mode !== 'hint' || item.hintOnly)
         const explanationFeedback = latestExplanationFeedback(originalHistory, { hint: effectiveMode(question, target.mode) === 'hint' })
-        const answer = await textProvider(config, { question, message: target.message, history, mode: target.mode, language: selectedLanguage, teachingStyle: style, learnerProfile, explanationFeedback, signal: controller.signal })
+        const shared = withCachedVisual(store, question, effectiveMode(question, target.mode))
+        const answer = await textProvider(config, { question: shared, message: target.message, history, mode: target.mode, language: selectedLanguage, teachingStyle: style, learnerProfile, explanationFeedback, signal: controller.signal, onUsage: countUsage(session.userId) })
+        reuseDiagram(shared, target.message, answer, target.mode)
         if (controller.signal.aborted || !store.getSession(session.token)) return json(res, 409, { error: { code: 'CANCELLED', message: 'This reply was stopped because the session changed.' } })
         store.commitReplyRetry(session.userId, value.id, clientTurnId, messageId, answer)
         return json(res, 200, view(session.userId, value))
@@ -414,6 +433,8 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
       if (body.intent !== undefined && !['ask', 'summary'].includes(body.intent)) throw new AppError(400, 'INVALID_INPUT', 'Invalid request intent.')
       if (store.getTurnResult(session.userId, value.id, clientTurnId)) return json(res, 200, view(session.userId, value))
       available(session.userId); rate(`turn:${session.userId}`, 30)
+      const summary = body.intent === 'summary' || isSummaryRequest(message)
+      if (!summary) withinBudget(session.userId)
       const boundary = assessTutorMessage(message, { language: selectedLanguage, scope: 'question' })
       if (boundary) throw new AppError(422, 'CONVERSATION_BOUNDARY', boundary.reply)
       const controller = new AbortController()
@@ -422,11 +443,12 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
       const onClose = () => { if (!res.writableEnded) controller.abort() }
       res.on('close', onClose)
       try {
-        const summary = body.intent === 'summary' || isSummaryRequest(message)
+        const shared = summary ? question : withCachedVisual(store, question, effectiveMode(question, requestedMode))
         const answer = summary ? progressReply(store.getProgress(session.userId), selectedLanguage, message) : await textProvider(config, {
-          question, message, history: store.listMessages(session.userId, value.id),
-          mode: requestedMode, language: selectedLanguage, teachingStyle: style, learnerProfile, signal: controller.signal,
+          question: shared, message, history: store.listMessages(session.userId, value.id),
+          mode: requestedMode, language: selectedLanguage, teachingStyle: style, learnerProfile, signal: controller.signal, onUsage: countUsage(session.userId),
         })
+        if (!summary) reuseDiagram(shared, message, answer, requestedMode)
         if (controller.signal.aborted) return json(res, 409, { error: { code: 'CANCELLED', message: 'This reply was stopped because the session changed.' } })
         store.commitTurn(session.userId, value.id, clientTurnId, { userText: message, assistantText: answer, mode: summary ? 'SUMMARY' : 'TEXT', hintOnly: effectiveMode(question, requestedMode) === 'hint' })
         return json(res, 200, view(session.userId, value))
@@ -509,7 +531,7 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
       const item = tickets.get(ticket)
       if (!item || item.expiresAt < Date.now() || item.sessionToken !== session.token || item.userId !== session.userId) throw new AppError(401, 'INVALID_TICKET', 'Voice ticket expired. Start voice again.')
       tickets.delete(ticket)
-      available(session.userId)
+      available(session.userId); withinBudget(session.userId)
       let liveContext; let settings
       if (item.scope === 'dashboard') {
         dashboardAccess(session)
@@ -533,7 +555,8 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
         const messages = store.listMessages(session.userId, item.conversationId)
         liveContext = {
           systemInstruction: buildTutorInstruction(question, { mode: item.mode, language: settings.selectedLanguage, voice: true, teachingStyle: settings.style, learnerProfile, explanationFeedback: latestExplanationFeedback(messages, { hint: effectiveMode(question, item.mode) === 'hint' }) }),
-          visualQuestion: effectiveMode(question, item.mode) === 'hint' ? { ...question, mode: 'hint' } : question,
+          visualQuestion: effectiveMode(question, item.mode) === 'hint' ? { ...question, mode: 'hint' } : withCachedVisual(store, question, item.mode),
+          onVisual: (visual, request) => rememberDiagram(store, question, request, visual, effectiveMode(question, item.mode)),
           ...(item.preferenceInputs?.teachingStyle === undefined ? {initialActiveSeconds:item.preferenceInputs?.activeSeconds,getTeachingTone:seconds=>resolveQuestionTone(store,session.userId,question.id,seconds).style}:{}),
           history: boundedHistory(messages, { hint: effectiveMode(question, item.mode) === 'hint' }),
           getProgress: () => store.getProgress(session.userId),
@@ -552,7 +575,8 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
         try {
           started = true
           const handle = liveFactory(client, {
-            apiKey: config.apiKey, model: config.liveModel, voice: settings.voice,
+            apiKey: config.apiKey, model: config.liveModel, voice: settings.voice, cost: config.voiceCost, onUsage: countUsage(session.userId),
+            section: item.scope === 'dashboard' ? 'dashboard' : usageSection(liveContext.visualQuestion),
             language: settings.selectedLanguage, scope: item.scope === 'dashboard' ? 'dashboard' : 'question',
             ...liveContext,
             onDone: release,
