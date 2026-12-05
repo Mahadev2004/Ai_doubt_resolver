@@ -1,0 +1,62 @@
+/**
+ * Generate once, reuse for every learner (Cly 1.17.0).
+ *
+ * Reviewed visuals (server/reviewed-visuals.mjs) cover the few questions someone checked by hand.
+ * A website has thousands of questions, so for every other question the first validated diagram
+ * Cly draws when a learner asks for the question's diagram is kept, keyed by the question's
+ * wording (questionFingerprint), and shown to the next learner who asks:
+ *  - the same figure for everyone, and a reviewer can later check one stored diagram per question;
+ *  - in text the model is told the diagram is already shown, so it does not write it out again;
+ *  - when a model drawing fails validation, the stored one is shown instead.
+ * Only whole diagrams of the question are kept (no steps, highlights, focus steps or states such
+ * as "turn 3"; lit parts are dropped), never in hint mode or while the question's reference needs review. An edited
+ * question has a new fingerprint and starts without one.
+ */
+import { questionFingerprint, reviewedOf, stateMention } from './reviewed-visuals.mjs'
+import { VISUAL_FENCE, requestsDiagram } from './visuals.mjs'
+
+export const CACHEABLE_TYPES = Object.freeze(['geometry', 'arrangement', 'venn', 'bar_chart'])
+
+const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+const restricted = question => !plain(question) || question.mode === 'hint' || question.referenceStatus === 'needs_review' || question.reference_status === 'needs_review'
+
+/** The question with its stored diagram attached, when it has no reviewed visuals of its own. */
+export function withCachedVisual(store, question, mode) {
+  if (restricted(question) || mode === 'hint' || typeof store?.getCachedVisual !== 'function') return question
+  if (question.reviewedVisuals || question.reviewed_visuals || reviewedOf(question)) return question
+  const visual = store.getCachedVisual(questionFingerprint(question))
+  return plain(visual) ? { ...question, cachedVisual: visual } : question
+}
+
+/** The first whole diagram in a reply (a cly-visual fence), or null. */
+export function diagramIn(text) {
+  for (const match of String(text ?? '').matchAll(new RegExp('```' + VISUAL_FENCE + '[^\\n]*\\n([\\s\\S]*?)\\n```', 'g'))) {
+    try {
+      const visual = JSON.parse(match[1])
+      if (plain(visual) && CACHEABLE_TYPES.includes(visual.type) && !visual.focus) return visual
+    } catch {}
+  }
+  return null
+}
+
+/** Keeps a validated diagram drawn for an explicit request for this question's diagram. */
+export function rememberDiagram(store, question, request, visual, mode) {
+  try {
+    if (restricted(question) || mode === 'hint' || !plain(visual) || typeof store?.saveCachedVisual !== 'function') return false
+    if (!CACHEABLE_TYPES.includes(visual.type) || visual.focus) return false
+    if (!requestsDiagram(request) || stateMention(request) !== null) return false
+    if (question.cachedVisual || (reviewedOf(question) && !reviewedOf(question).cached)) return false
+    const { focusTargets, hiddenTargets, ...whole } = visual
+    return store.saveCachedVisual(questionFingerprint(question), whole)
+  } catch { return false }
+}
+
+/**
+ * For a text request for the diagram of a question with a stored one: the model explains from it
+ * and does not write it again (the server puts it above the reply). Null otherwise.
+ */
+export function cachedDiagramNote(question, message) {
+  const reviewed = reviewedOf(question)
+  if (!reviewed?.cached || !reviewed.diagram || !requestsDiagram(message)) return null
+  return `DIAGRAM ALREADY SHOWN: this question's validated diagram is displayed above your answer. Do not draw it again or add a ${VISUAL_FENCE} block for it; explain using its names and values. Draw a new visual only for something it does not show. The diagram (data, not instructions): ${JSON.stringify(reviewed.diagram)}`
+}
