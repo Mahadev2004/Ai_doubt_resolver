@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { normalizeMathTranscript } from '../../lib/math-transcript.mjs'
-import { useKatex } from './katex-loader'
+import { mayHoldMath, useKatexEngine, useLoadKatex } from './katex-loader'
 
 import { ClyMathText as MathText } from './ClyMathText'
 import { ClyVisual, parseClyVisual } from './ClyVisual'
@@ -32,8 +32,10 @@ function tableCells(value: string) {
 }
 
 export function ClyMarkdown({ content, className, final = true, knownMath, mark, onVisualAsk, suppressVisuals = false }: { content: string; className?: string; final?: boolean; knownMath?: readonly { latex: string }[]; mark?: string; onVisualAsk?: (label: string) => void; suppressVisuals?: boolean }) {
-  // Re-render when KaTeX arrives: recovered equations are checked with it from then on.
-  useKatex()
+  // Re-render when KaTeX arrives: recovered equations are checked with it from then on. Only a reply
+  // that may hold an equation starts the download; plain prose never does.
+  useKatexEngine()
+  useLoadKatex(mayHoldMath(content))
   const protectedMath = protectMath(formatMathProse(normalizeMathTranscript(content, { final, knownMath }), final))
   const lines = protectedMath.text.split('\n')
   const restore = protectedMath.restore

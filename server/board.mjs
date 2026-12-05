@@ -82,6 +82,8 @@ function occupant(value){
 const emptyName=s=>/^(?:\?|empty|vacant|unoccupied|खाली)$/iu.test(s)
 const literal=s=>String(s).replace(/[.*+?^$\x7b\x7d()|[\]\\]/g,'\\$&')
 const SEAT_PATTERN=/(?:\b(?:chair|seat|position)\s*(?:number|no\.?)?\s*|(?:कुर्सी|सीट)\s*(?:नंबर|संख्या)?\s*)([0-9०-९]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|ek|do|teen|chaar|char|paanch|panch|chhe|saat|aath|nau|das|gyarah|barah|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|ग्यारह|बारह)(?![\p{L}\p{N}\p{M}])/giu
+// "step 2", "step two", "स्टेप 2": a numbered step of a steps visual, said aloud.
+const STEP_PATTERN=/(?:\bstep|स्टेप)\s*(?:number|no\.?|नंबर)?\s*([0-9०-९]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|ek|teen|chaar|char|paanch|panch|chhe|saat|aath|nau|das|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस)(?![\p{L}\p{N}\p{M}])/giu
 const SHAPE_PATTERN=/(?:triangle|त्रिभुज|ट्रायंगल|quadrilateral|trapezium|ट्रेपेज़ियम)\s+([A-Z]{3,4})(?![A-Z])/gu
 const ASCII=/^[\x00-\x7f]*$/
 // An ASCII name that is absent from the lowercased caption cannot match, so its pattern is skipped.
@@ -143,7 +145,14 @@ export function inferCaptionFocus(current,delta,prior=''){
   m.angles.forEach((a,i)=>{if((present(lower,a.vertex)&&seen(a.re))||named(a.label))angles.push(i)})
   if(points.length||segments.length||angles.length){try{const focus=points.length||segments.length?normalizePointAt({points:[...new Set(points)].slice(0,8),segments:segments.slice(0,6)},current):{};return {...focus,...(angles.length?{angles}:{})}}catch{return null}}
   return null
- }else for(const name of m.names)if(named(name))labels.push(name.name)
+ }else{
+  if(current.type==='steps'){
+   const steps=[]
+   for(const hit of source.matchAll(STEP_PATTERN)){if((hit.index??0)+hit[0].length<=before.length)continue;const i=seatNumber(hit[1]);if(i>=1&&i<=current.steps.length&&!steps.includes(i-1))steps.push(i-1)}
+   if(steps.length)return {steps:steps.slice(0,6)}
+  }
+  for(const name of m.names)if(named(name))labels.push(name.name)
+ }
  if(!labels.length)return null
  try{return normalizePointAt({labels:[...new Set(labels)].slice(0,6)},current)}catch{return null}
 }

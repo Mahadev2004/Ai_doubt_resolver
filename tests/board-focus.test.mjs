@@ -31,3 +31,12 @@ test('geometry fallback points at bare uppercase side names and named angles',()
  assert.equal(inferCaptionFocus(g,'The unit is cm.'),null)
  assert.deepEqual(normalizePointAt({labels:['MQC']},g),{angles:[0]})
 })
+
+test('a numbered step said aloud lights that step, as point_at with step would',()=>{
+ const steps={type:'steps',steps:[{title:'Set up',body:'Let the speeds be x and y.'},{title:'Solve',body:'x + y = 10.'}]}
+ assert.deepEqual(inferCaptionFocus(steps,'Now step 2.'),normalizePointAt({step:2},steps))
+ assert.deepEqual(inferCaptionFocus(steps,'two gives the answer.','In step '),{steps:[1]})
+ assert.deepEqual(inferCaptionFocus(steps,'स्टेप 1 में हम मान लेते हैं।'),{steps:[0]})
+ assert.equal(inferCaptionFocus(steps,'Step 7 does not exist here.'),null)
+ assert.equal(inferCaptionFocus(steps,'Next step do karo.'),null)
+})

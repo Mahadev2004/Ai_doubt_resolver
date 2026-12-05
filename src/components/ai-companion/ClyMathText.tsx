@@ -1,11 +1,11 @@
 import { Fragment, type ReactNode } from 'react'
-import { useKatex } from './katex-loader'
+import { useKatexEngine, useLoadKatex } from './katex-loader'
 import { normalizeMathTranscript } from '../../lib/math-transcript.mjs'
 import { mathSegments, normalizeLatex, rawMath } from './cly-math-segments'
 
-type Katex = NonNullable<ReturnType<typeof useKatex>>
+type Katex = NonNullable<ReturnType<typeof useKatexEngine>>
 
-function equation(katex: Katex | null, value: string, fallback: string, display: boolean, key: string | number) {
+function renderEquation(katex: Katex | null, value: string, fallback: string, display: boolean, key: string | number) {
   // KaTeX is still loading: show the source briefly; this re-renders when it arrives.
   if (!katex) return <span key={key} className="cly-math-pending" style={{ opacity: 0.6 }}>{fallback}</span>
   try {
@@ -27,7 +27,10 @@ function marked(line: string, mark: string | undefined) {
 
 /** Symbolic equations with escaped prose and a conservative legacy-text fallback. */
 export function ClyMathText({ text, preserveWhitespace = true, lenientMath = false, final = true, mark }: { text: string; preserveWhitespace?: boolean; lenientMath?: boolean; final?: boolean; mark?: string }) {
-  const katex = useKatex()
+  const katex = useKatexEngine()
+  // Plain prose never downloads KaTeX; the first equation shown does.
+  let needed = false
+  const equation = (...args: Parameters<typeof renderEquation>) => { needed = true; return renderEquation(...args) }
   const normalized = lenientMath ? normalizeMathTranscript(text, { final }) : text
   const nodes: ReactNode[] = mathSegments(normalized, true).map((token, index) => {
     if (token.kind === 'strong') return <strong key={index}><ClyMathText text={token.value} preserveWhitespace={preserveWhitespace} lenientMath={lenientMath} final={final} mark={mark} /></strong>
@@ -41,5 +44,6 @@ export function ClyMathText({ text, preserveWhitespace = true, lenientMath = fal
       return <Fragment key={lineIndex}>{lineIndex > 0 ? '\n' : null}{math ? equation(katex, math, line, false, lineIndex) : marked(line.replace(/\\\$/g, '$'), mark)}</Fragment>
     })}</Fragment>
   })
+  useLoadKatex(needed)
   return <span className={preserveWhitespace ? 'whitespace-pre-wrap' : undefined}>{nodes}</span>
 }
