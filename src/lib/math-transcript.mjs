@@ -1,5 +1,3 @@
-import katex from 'katex';
-
 // Some Live models transcribe a function-shaped string instead of issuing the
 // function call. This is a display-only recovery path, never a tool executor.
 const NAME = 'show_math';
@@ -10,8 +8,17 @@ const MAX_CAPTION = 160;
 const MAX_EQUATIONS = 4;
 const MAX_TOTAL_LATEX = 6000;
 const MAX_KNOWN_EQUATIONS = 128;
+
+// The LaTeX check (KaTeX) is registered, not imported, so the panel can load KaTeX as a separate
+// chunk. The server registers it as it starts (server/math.mjs), so recovery there always
+// validates. In the panel, before KaTeX has loaded, a recovered equation is not checked here: it
+// is checked when it is drawn, and one that does not parse is shown as text.
+let latexEngine = null;
+export function setLatexEngine(katex) {
+  latexEngine = katex && typeof katex.renderToString === 'function' ? katex : null;
+}
 const unsafeLatex = /\\(?:href|url|includegraphics|html\w*|def|gdef|edef|xdef|newcommand|renewcommand|let|global|require)\b/i;
-const controls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+const controls = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u;
 
 function quoted(source, start) {
   const quote = source[start];
@@ -87,11 +94,13 @@ function argumentsFrom(source) {
   const caption = values.caption?.trim();
   if (!latex || latex.length > MAX_LATEX || controls.test(latex)
     || unsafeLatex.test(latex) || /\$|\\[\[\]()]/.test(latex)
-    || (caption !== undefined && (caption.length > MAX_CAPTION || /[\u0000-\u001f\u007f]/u.test(caption)))) return null;
-  try {
-    katex.renderToString(latex, { displayMode: true, throwOnError: true, trust: false,
-      strict: 'ignore', maxExpand: 300, maxSize: 12, macros: {} });
-  } catch { return null; }
+    || (caption !== undefined && (caption.length > MAX_CAPTION || /[\x00-\x1f\x7f]/u.test(caption)))) return null;
+  if (latexEngine) {
+    try {
+      latexEngine.renderToString(latex, { displayMode: true, throwOnError: true, trust: false,
+        strict: 'ignore', maxExpand: 300, maxSize: 12, macros: {} });
+    } catch { return null; }
+  }
   return { latex, ...(caption ? { caption } : {}) };
 }
 
