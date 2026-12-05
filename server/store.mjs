@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { normalizeQuestion, safeId } from './auth.mjs';
 import { normalizeMath } from './math.mjs';
+import { usageDay } from './cost.mjs';
 import { normalizeDashboardContext, normalizeResumeRequest } from './dashboard.mjs';
 import { buildLearningProfile, DEFAULT_LEARNING_PREFERENCES, LEARNING_FEEDBACK_LIMIT, validateLearningFeedback, validateLearningPreferencesPatch } from './learner-memory.mjs';
 
@@ -140,6 +141,16 @@ export function createStore(filename, { now = () => Date.now() } = {}) {
       FOREIGN KEY(conversation_id,user_id) REFERENCES cly_conversations(id,user_id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS cly_learning_feedback_recent ON cly_learning_feedback(user_id,updated_at DESC);
+    CREATE TABLE IF NOT EXISTS cly_visual_cache (
+      fingerprint TEXT PRIMARY KEY CHECK(length(fingerprint) BETWEEN 16 AND 64),
+      visual_json TEXT NOT NULL CHECK(length(visual_json) <= 16384),
+      created_at INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS cly_daily_usage (
+      user_id TEXT NOT NULL, day TEXT NOT NULL, tokens INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(user_id,day),
+      FOREIGN KEY(user_id) REFERENCES cly_users(id) ON DELETE CASCADE
+    );
   `);
 
   // Additive migration for a pilot database created before scoped sessions.
@@ -222,13 +233,14 @@ export function createStore(filename, { now = () => Date.now() } = {}) {
     const time = now();
     run('DELETE FROM cly_sessions WHERE expires_at<=?', time);
     run('DELETE FROM cly_used_nonces WHERE expires_at<=?', Math.floor(time / 1000));
+    run('DELETE FROM cly_daily_usage WHERE day<?', usageDay(time - 8 * 86_400_000));
   }
 
   const store = {
     upsertUser({ id, displayName }) {
       identity(id);
       input(typeof displayName === 'string' && displayName.trim().length > 0 && displayName.length <= 80
-        && !/[\u0000-\u001f\u007f-\u009f]/u.test(displayName), 'Invalid display name.');
+        && !/[\x00-\x1f\x7f-\x9f]/u.test(displayName), 'Invalid display name.');
       const time = now();
       run(`INSERT INTO cly_users(id,display_name,created_at,updated_at) VALUES(?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,updated_at=excluded.updated_at`, id, displayName.trim(), time, time);
@@ -404,7 +416,7 @@ export function createStore(filename, { now = () => Date.now() } = {}) {
     commitReplyRetry(userId, conversationId, clientTurnId, messageId, assistantText) {
       requireConversation(userId, conversationId); itemId(clientTurnId); itemId(messageId);
       input(typeof assistantText === 'string' && assistantText.trim().length > 0 && assistantText.length <= 24_000
-        && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(assistantText), 'Invalid message.');
+        && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(assistantText), 'Invalid message.');
       return transaction(() => {
         const replay = store.getReplyRetry(userId, conversationId, clientTurnId);
         if (replay) { input(replay.messageId === messageId, 'Retry identifier already used for another reply.'); return; }
@@ -424,7 +436,7 @@ export function createStore(filename, { now = () => Date.now() } = {}) {
       try { checkedMath = normalizeMath(math); } catch { throw new StoreError('Invalid symbolic equation.', { status: 400, code: 'INVALID_INPUT' }); }
       input(role === 'ASSISTANT' || checkedMath.length === 0, 'Only tutor messages can contain displayed equations.');
       input(typeof contentMarkdown === 'string' && (contentMarkdown.trim().length > 0 || checkedMath.length > 0) && contentMarkdown.length <= 24_000
-        && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(contentMarkdown), 'Invalid message.');
+        && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(contentMarkdown), 'Invalid message.');
       input(MODES.has(mode) && typeof interrupted === 'boolean' && typeof countDoubt === 'boolean' && typeof hintOnly === 'boolean');
       return transaction(() => {
         const id = randomUUID();
@@ -540,7 +552,7 @@ export function createStore(filename, { now = () => Date.now() } = {}) {
       try { checkedMath = normalizeMath(math); } catch { throw new StoreError('Invalid symbolic equation.', { status: 400, code: 'INVALID_INPUT' }); }
       input(role === 'ASSISTANT' || checkedMath.length === 0, 'Only tutor messages can contain displayed equations.');
       input(typeof contentMarkdown === 'string' && (contentMarkdown.trim().length > 0 || checkedMath.length > 0) && contentMarkdown.length <= 24_000
-        && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(contentMarkdown), 'Invalid message.');
+        && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(contentMarkdown), 'Invalid message.');
       input(MODES.has(mode) && typeof interrupted === 'boolean');
       const id = randomUUID(); const time = now();
       const sequence = query('SELECT COALESCE(MAX(sequence),0)+1 AS next FROM cly_dashboard_messages WHERE user_id=? AND conversation_id=?', userId, conversationId).next;
@@ -580,7 +592,7 @@ export function createStore(filename, { now = () => Date.now() } = {}) {
     },
     commitDashboardReplyRetry(userId, conversationId, clientTurnId, messageId, assistantText) {
       requireDashboardConversation(userId, conversationId); itemId(clientTurnId); itemId(messageId);
-      input(typeof assistantText === 'string' && assistantText.trim() && assistantText.length <= 24_000 && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(assistantText), 'Invalid reply.');
+      input(typeof assistantText === 'string' && assistantText.trim() && assistantText.length <= 24_000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/u.test(assistantText), 'Invalid reply.');
       return transaction(() => {
         const replay = store.getDashboardReplyRetry(userId, conversationId, clientTurnId);
         if (replay) { input(replay.messageId === messageId, 'Retry identifier already used.'); return; }
@@ -652,6 +664,39 @@ export function createStore(filename, { now = () => Date.now() } = {}) {
         || expiresAt > Math.floor(now() / 1000) + 125) return false;
       purgeExpired();
       return run('INSERT INTO cly_used_nonces(nonce_hash,expires_at) VALUES(?,?) ON CONFLICT(nonce_hash) DO NOTHING', hash(nonce), expiresAt).changes > 0;
+    },
+    /**
+     * The validated diagram first drawn for a question, shared by every learner (Cly 1.17.0). Keyed by
+     * the question's wording, so an edited question gets none. The first one stays; it is replaced
+     * only by deleting it (for example after a review).
+     */
+    getCachedVisual(fingerprint) {
+      if (typeof fingerprint !== 'string' || !/^[a-f0-9]{16,64}$/.test(fingerprint)) return null;
+      const row = all('SELECT visual_json FROM cly_visual_cache WHERE fingerprint=?', fingerprint)[0];
+      if (!row) return null;
+      try { return JSON.parse(row.visual_json); } catch { return null; }
+    },
+    saveCachedVisual(fingerprint, visual) {
+      if (typeof fingerprint !== 'string' || !/^[a-f0-9]{16,64}$/.test(fingerprint) || !visual || typeof visual !== 'object') return false;
+      const json = JSON.stringify(visual);
+      if (json.length > 16384) return false;
+      return run('INSERT INTO cly_visual_cache(fingerprint,visual_json,created_at) VALUES(?,?,?) ON CONFLICT(fingerprint) DO NOTHING', fingerprint, json, now()).changes > 0;
+    },
+    countCachedVisualUse(fingerprint) {
+      if (typeof fingerprint === 'string') run('UPDATE cly_visual_cache SET uses=uses+1 WHERE fingerprint=?', fingerprint);
+    },
+    deleteCachedVisual(fingerprint) {
+      return typeof fingerprint === 'string' && run('DELETE FROM cly_visual_cache WHERE fingerprint=?', fingerprint).changes > 0;
+    },
+    /** Provider tokens a learner used on one UTC day (text and voice), for the daily budget. */
+    addDailyTokens(userId, day, tokens) {
+      identity(userId);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isSafeInteger(tokens) || tokens <= 0) return;
+      run('INSERT INTO cly_daily_usage(user_id,day,tokens) VALUES(?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET tokens=tokens+excluded.tokens', userId, day, tokens);
+    },
+    dailyTokens(userId, day) {
+      identity(userId);
+      return all('SELECT tokens FROM cly_daily_usage WHERE user_id=? AND day=?', userId, day)[0]?.tokens ?? 0;
     },
     /** Explicit account erasure utility; all owned rows cascade, including sessions. */
     deleteUserData(userId) {
