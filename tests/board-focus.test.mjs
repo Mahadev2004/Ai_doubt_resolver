@@ -40,3 +40,12 @@ test('a numbered step said aloud lights that step, as point_at with step would',
  assert.equal(inferCaptionFocus(steps,'Step 7 does not exist here.'),null)
  assert.equal(inferCaptionFocus(steps,'Next step do karo.'),null)
 })
+
+test('a one-letter set, bar or column lights up when said with its kind, never as a bare letter',()=>{
+ const venn={type:'venn',sets:['A','B'],regions:[{value:'12'}]}
+ assert.deepEqual(inferCaptionFocus(venn,'Look at set A.'),normalizePointAt({labels:['A']},venn))
+ assert.deepEqual(inferCaptionFocus(venn,'Set B has 12 more.'),normalizePointAt({labels:['B']},venn))
+ assert.equal(inferCaptionFocus(venn,'A student is in both.'),null)
+ const bars={type:'bar_chart',bars:[{label:'P',value:3},{label:'Q',value:5}]}
+ assert.deepEqual(inferCaptionFocus(bars,'Now bar Q is the tallest.'),{bars:[1]})
+})

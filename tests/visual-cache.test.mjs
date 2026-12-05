@@ -125,3 +125,13 @@ test('a drawing of a variation or a part stays in its conversation and is never 
   assert.equal(saved.length, 0)
   assert.equal(rememberDiagram(store, right, 'draw the diagram with AB = 4 and AC = 3', figure), true)
 })
+
+test('a voice ticket explains the daily limit instead of failing at the connection', async t => {
+  const f = await fixture(t, { env: { CLY_DAILY_TOKENS: '1000', CLY_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-only-gemini-key-000' } })
+  const a = await f.login('learner-a'); const id = await f.open(a)
+  const user = (await f.request('/session', { cookie: a })).data.profile.id
+  f.store.addDailyTokens(user, usageDay(), 1500)
+  const ticket = await f.request(`/conversations/${id}/voice-ticket`, { cookie: a, body: {} })
+  assert.equal(ticket.status, 429)
+  assert.equal(ticket.data.error.code, 'DAILY_LIMIT')
+})
