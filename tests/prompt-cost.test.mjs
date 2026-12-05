@@ -70,3 +70,16 @@ test('a stored diagram is put above a reply that only adds a steps visual', asyn
   assert.match(reply, /"caption":"Triangle ABC"/)
   assert.match(reply, /"type":"steps"/)
 })
+
+test('focus steps on a stored diagram are kept for a learner who has not seen it before', async () => {
+  const { generateText } = await import('../server/provider.mjs')
+  const triangle = { type: 'geometry', points: [{ id: 'A', x: 0, y: 0 }, { id: 'B', x: 4, y: 0 }, { id: 'C', x: 0, y: 3 }], segments: [{ from: 'A', to: 'B' }, { from: 'B', to: 'C' }, { from: 'C', to: 'A' }], caption: 'Triangle ABC' }
+  const focus = '```cly-visual\n' + JSON.stringify({ type: 'focus', segments: [{ from: 'B', to: 'C' }], note: 'BC is the hypotenuse' }) + '\n```'
+  const payload = { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ answer: `Look at the longest side.\n\n${focus}` }) }] } }], usageMetadata: { totalTokenCount: 10 } }
+  const fetchImpl = async () => new Response(JSON.stringify(payload), { status: 200 })
+  const config = { provider: 'gemini', apiKey: 'test-key', textModel: 'test-model', textTimeoutMs: 5000 }
+  const question = { id: 'q-cached-2', topic: 'Triangles', stem: 'In a right triangle ABC, AB = 4 and AC = 3. Find BC.', cachedVisual: triangle }
+  const reply = await generateText(config, { question, message: 'draw the figure and explain' }, { fetchImpl })
+  assert.match(reply, /"focus":true/)
+  assert.match(reply, /"caption":"Triangle ABC"/)
+})

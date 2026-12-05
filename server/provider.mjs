@@ -139,7 +139,9 @@ export async function generateText(config, { question, dashboard, message, histo
         try { if (typeof onUsage === 'function' && count(usage.totalTokenCount)) onUsage(usage.totalTokenCount) } catch {}
         const answer = parseTextResponse(payload)
         const hintOnly = effectiveMode(question ?? {}, mode) === 'hint'
-        let result = sanitizeVisuals(answer, dashboard ? null : hintOnly ? { ...question, mode: 'hint' } : question, { previousGeometry: dashboard || hintOnly ? null : lastGeometryIn(history.map(item => item?.contentMarkdown ?? item?.text)) })
+        // A stored diagram counts as shown before this reply, so focus steps on it validate (history wins).
+        const shown = question?.cachedVisual ? visualFence(question.cachedVisual) : null
+        let result = sanitizeVisuals(answer, dashboard ? null : hintOnly ? { ...question, mode: 'hint' } : question, { previousGeometry: dashboard || hintOnly ? null : lastGeometryIn([shown, ...history.map(item => item?.contentMarkdown ?? item?.text)]) })
         // A stored diagram the model was told is already shown goes in even beside other visuals (steps).
         if (!dashboard && !hintOnly && (question?.cachedVisual ? !diagramIn(result) : !result.includes('```cly-visual'))) {
           const fallback = requestedDiagram(question, message)
