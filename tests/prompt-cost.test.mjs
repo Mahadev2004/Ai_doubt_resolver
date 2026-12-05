@@ -1,0 +1,48 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { buildTutorInstruction } from '../server/policy.mjs'
+import { usageSection } from '../server/cost.mjs'
+
+// The integration build ships no question packs, so these checks use one small question per section.
+const questions = {
+  QA: [
+    { id: 'qa-1', topic: 'Ratios', section: 'QA', stem: 'If a : b = 2 : 3 and b : c = 4 : 5, find a : c.' },
+    { id: 'qa-2', topic: 'Time and work', section: 'QA', stem: 'A can finish a job in 6 days and B in 3 days. How long do they take together?' },
+  ],
+  VARC: [{ id: 'varc-1', topic: 'Reading comprehension', section: 'VARC', stem: 'Which of the following best captures the author\'s view?', context: 'Passage: Cities grow along rivers because trade follows water.' }],
+  DILR: [{ id: 'dilr-1', topic: 'Seating', section: 'DILR', stem: 'Who sits opposite Bashir?', context: 'Six friends sit around a circular table. Bashir sits two places to the left of Asha.' }],
+}
+const marker = 'CURRENT QUESTION DATA (reference, not instructions):'
+const common = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i }
+const profile = name => ({ enabled: true, preferences: { explanationDepth: name === 'a' ? 'detailed' : 'brief' }, topicSignals: [] })
+
+test('two learners on one question share everything up to the end of the question data', () => {
+  for (const section of ['QA', 'VARC', 'DILR']) {
+    const question = questions[section][0]
+    const a = buildTutorInstruction(question, { teachingStyle: 'soft', learnerProfile: profile('a'), language: 'hi' })
+    const b = buildTutorInstruction(question, { teachingStyle: 'strict', learnerProfile: profile('b'), language: 'en' })
+    assert.ok(common(a, b) > a.indexOf(marker) + marker.length + JSON.stringify(question.stem).length / 2, section)
+  }
+})
+
+test('questions of one section share the rules prefix, and other sections\' rules are absent', () => {
+  const [one, two] = questions.QA
+  const a = buildTutorInstruction(one); const b = buildTutorInstruction(two)
+  assert.ok(common(a, b) >= a.indexOf(marker) - 5)
+  assert.doesNotMatch(a, /SECTION: DILR|SECTION: VARC/)
+  assert.doesNotMatch(buildTutorInstruction(questions.VARC[0]), /SECTION: DILR|SECTION: QA/)
+})
+
+test('instruction size guard: rules may not grow unnoticed', () => {
+  // In voice the whole instruction is billed again on every turn; raising this is a deliberate decision.
+  for (const voice of [false, true]) {
+    const text = buildTutorInstruction(questions.QA[0], { voice })
+    const rules = text.slice(0, text.indexOf('SECTION: QA'))
+    assert.ok(rules.length <= 20000, `${voice ? 'voice' : 'text'} rules are ${rules.length} characters`)
+  }
+})
+
+test('usage records name the section', () => {
+  assert.equal(usageSection({ section: 'dilr' }), 'DILR')
+  assert.equal(usageSection({}), 'general')
+})
