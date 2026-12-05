@@ -8,13 +8,13 @@ const field = 'mt-1.5 w-full min-w-0 rounded-lg border border-line-2 bg-paper px
 const link = 'shrink-0 rounded-sm font-medium text-indigo underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo disabled:opacity-40'
 const approachLabel = (value: ExplanationApproach) => EXPLANATION_APPROACHES.find(item => item.id === value)?.label ?? 'Small steps'
 
-/** The voices a learner can choose since 1.13.0: Achernar by default, Charon or Kore instead. */
+/** The voices a learner can choose since 1.13.0: Achernar by default, Charon or Puck instead. */
 export const CLY_DEFAULT_VOICE = 'Achernar'
-export const CLY_VOICES: readonly string[] = Object.freeze([CLY_DEFAULT_VOICE, 'Charon', 'Kore'])
+export const CLY_VOICES: readonly string[] = Object.freeze([CLY_DEFAULT_VOICE, 'Charon', 'Puck'])
 export function voiceLabel(name: string, defaultVoice: string = CLY_DEFAULT_VOICE) {
   return name === defaultVoice ? `${name} (default)` : name
 }
-/** Only Achernar, Charon and Kore can be saved (the server rejects the rest), whatever the host lists. */
+/** Only Achernar, Charon and Puck can be saved (the server rejects the rest), whatever the host lists. */
 export function offeredVoices(hostVoices: readonly string[] = CLY_VOICES, hostDefault?: string) {
   const offered = hostVoices.filter(name => CLY_VOICES.includes(name))
   const voices = offered.length ? offered : CLY_VOICES
