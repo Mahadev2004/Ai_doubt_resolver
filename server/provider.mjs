@@ -6,7 +6,7 @@ import { lastGeometryIn, sanitizeVisuals, visualFence } from './visuals.mjs'
 import { requestedDiagram } from './reviewed-visuals.mjs'
 import { identityReply, isIdentityQuestion } from './conduct.mjs'
 import { usageSection } from './cost.mjs'
-import { cachedDiagramNote } from './visual-cache.mjs'
+import { cachedDiagramNote, diagramIn } from './visual-cache.mjs'
 
 export class ProviderError extends Error {
   constructor(code, message, status = 502) { super(message); this.name = 'ProviderError'; this.code = code; this.status = status }
@@ -140,7 +140,8 @@ export async function generateText(config, { question, dashboard, message, histo
         const answer = parseTextResponse(payload)
         const hintOnly = effectiveMode(question ?? {}, mode) === 'hint'
         let result = sanitizeVisuals(answer, dashboard ? null : hintOnly ? { ...question, mode: 'hint' } : question, { previousGeometry: dashboard || hintOnly ? null : lastGeometryIn(history.map(item => item?.contentMarkdown ?? item?.text)) })
-        if (!dashboard && !hintOnly && !result.includes('```cly-visual')) {
+        // A stored diagram the model was told is already shown goes in even beside other visuals (steps).
+        if (!dashboard && !hintOnly && (question?.cachedVisual ? !diagramIn(result) : !result.includes('```cly-visual'))) {
           const fallback = requestedDiagram(question, message)
           if (fallback) result = visualFence(fallback)+'\n\n'+result.replace(/(?:I(?: am|'m) unable to (?:display|show) (?:the |a )?(?:visual|diagram)(?: at the moment)?|I (?:cannot|can't) (?:display|show) (?:the |a )?(?:visual|diagram))[,.:]?\s*(?:but\s+)?/gi,'').trim()
         }

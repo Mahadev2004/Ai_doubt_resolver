@@ -57,3 +57,16 @@ test('billed tokens count against the daily budget even when the reply is cut sh
   await assert.rejects(generateText(config, { question, message: 'Explain fully.', onUsage: tokens => counted.push(tokens) }, { fetchImpl }), error => error instanceof ProviderError && error.code === 'GEMINI_INCOMPLETE')
   assert.deepEqual(counted, [1200])
 })
+
+test('a stored diagram is put above a reply that only adds a steps visual', async () => {
+  const { generateText } = await import('../server/provider.mjs')
+  const triangle = { type: 'geometry', points: [{ id: 'A', x: 0, y: 0 }, { id: 'B', x: 4, y: 0 }, { id: 'C', x: 0, y: 3 }], segments: [{ from: 'A', to: 'B' }, { from: 'B', to: 'C' }, { from: 'C', to: 'A' }], caption: 'Triangle ABC' }
+  const steps = '```cly-visual\n' + JSON.stringify({ type: 'steps', steps: [{ title: 'Square', body: '16 + 9 = 25' }, { title: 'Root', body: 'BC = 5' }] }) + '\n```'
+  const payload = { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ answer: `Using the diagram:\n\n${steps}` }) }] } }], usageMetadata: { totalTokenCount: 10 } }
+  const fetchImpl = async () => new Response(JSON.stringify(payload), { status: 200 })
+  const config = { provider: 'gemini', apiKey: 'test-key', textModel: 'test-model', textTimeoutMs: 5000 }
+  const question = { id: 'q-cached', topic: 'Triangles', stem: 'In a right triangle ABC, AB = 4 and AC = 3. Find BC.', cachedVisual: triangle }
+  const reply = await generateText(config, { question, message: 'show the diagram and the steps' }, { fetchImpl })
+  assert.match(reply, /"caption":"Triangle ABC"/)
+  assert.match(reply, /"type":"steps"/)
+})
