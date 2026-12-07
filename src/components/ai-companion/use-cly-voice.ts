@@ -1,3 +1,4 @@
+import { REST_SHAPE, type SpeechShape } from '@/audio/speech-shape'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ClyVoiceSession, type VoiceEvent, type VoiceState } from '@/audio/voice-session'
 import { updateTranscript, updateMathTranscript, cancelPendingMath, type Transcript } from '@/audio/pcm'
@@ -12,6 +13,7 @@ export function useClyVoice({ conversationId, conversationBase = '/conversations
   const [guided, setGuided] = useState<{ steps: GuidedStep[]; index:number; paused:boolean; finished:boolean }>({steps:[],index:-1,paused:false,finished:false})
   const levelRef = useRef(0)
   const playbackLevelRef = useRef(0)
+  const speechShapeRef = useRef<SpeechShape>(REST_SHAPE)
   const [activeVoice, setActiveVoice] = useState<string | null>(null)
   const controller = useRef<ClyVoiceSession | null>(null)
   const callbacks = useRef({ onEnded, onProgress })
@@ -24,6 +26,7 @@ export function useClyVoice({ conversationId, conversationBase = '/conversations
     const session = new ClyVoiceSession({
       level: levelRef,
       playbackLevel: playbackLevelRef,
+      speechShape: speechShapeRef,
       onState: next => { if (valid()) setState(next) },
       onError: message => { if (valid()) setError(message) },
       onEnd: () => { if (valid()) callbacks.current.onEnded() },
@@ -57,5 +60,5 @@ export function useClyVoice({ conversationId, conversationBase = '/conversations
     setTurns([]); setError(null); setActiveVoice(null)
     void controller.current?.start(() => api<{ wsPath: string }>(`${conversationBase}/${encodeURIComponent(conversationId)}/voice-ticket`, { method: 'POST', body: { voice, language, teachingStyle, ...fallbacks } }))
   }, [conversationId, conversationBase])
-  return { state, turns, error, levelRef, playbackLevelRef, activeVoice, start, guided, stopReply:()=>controller.current?.stopCurrentReply(), pausePlayback:()=>controller.current?.pausePlayback(), resumePlayback:()=>controller.current?.resumePlayback(), end: () => controller.current?.stop(), sendText: (text: string) => { setError(null); return controller.current?.sendText(text) ?? false }, reportActivity: (seconds: number) => controller.current?.reportActivity(seconds), clearTurns: () => { setTurns([]); controller.current?.guided.reset() }, clearError: () => setError(null) }
+  return { state, turns, error, levelRef, playbackLevelRef, speechShapeRef, activeVoice, start, guided, stopReply:()=>controller.current?.stopCurrentReply(), pausePlayback:()=>controller.current?.pausePlayback(), resumePlayback:()=>controller.current?.resumePlayback(), end: () => controller.current?.stop(), sendText: (text: string) => { setError(null); return controller.current?.sendText(text) ?? false }, reportActivity: (seconds: number) => controller.current?.reportActivity(seconds), clearTurns: () => { setTurns([]); controller.current?.guided.reset() }, clearError: () => setError(null) }
 }

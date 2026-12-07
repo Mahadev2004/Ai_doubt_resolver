@@ -399,7 +399,7 @@ export function ClyCompanion({
         </div>
       </div>
       <div data-cly-advisor aria-hidden="true" className="pointer-events-none flex shrink-0 justify-end px-5 pb-3" style={{minHeight:VOICE_ORB_SIZE+12}}>
-        <ClyAvatar size={VOICE_ORB_SIZE} state={voiceActive ? voice.state === 'speaking' ? 'speaking' : voice.state === 'thinking' || voice.state === 'starting' || voice.state === 'ending' ? 'thinking' : 'listening' : sending ? 'thinking' : 'idle'} levelRef={voice.playbackLevelRef} voice={voiceActive ? voice.activeVoice ?? voiceName : voiceName} paused={voice.guided.paused} />
+        <ClyAvatar size={VOICE_ORB_SIZE} state={voiceActive ? voice.state === 'speaking' ? 'speaking' : voice.state === 'thinking' || voice.state === 'starting' || voice.state === 'ending' ? 'thinking' : 'listening' : sending ? 'thinking' : 'idle'} levelRef={voice.playbackLevelRef} speechShapeRef={voice.speechShapeRef} voice={voiceActive ? voice.activeVoice ?? voiceName : voiceName} paused={voice.guided.paused} />
       </div>
       <footer className="shrink-0 space-y-3 border-t border-line bg-paper px-4 pb-4 pt-3">
         {visibleError ? <p role="alert" className="rounded-xl bg-rose/50 px-3 py-2 text-[13px] leading-5 text-rose-ink">{visibleError}</p> : null}
