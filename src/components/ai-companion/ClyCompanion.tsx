@@ -11,6 +11,7 @@ import { ClyOrb } from './ClyOrb'
 import { ClyMarkdown } from './ClyMarkdown'
 import { ClyGuidedStage } from './ClyGuidedStage'
 import { ClyPastChatsButton, ClyUsageButton } from './ClyHistoryControls'
+import { ClyDoubtLogButton } from './ClyDoubtLog'
 import { ClyDashboardOverview } from './ClyDashboardOverview'
 import { ClyExplanationFeedback, ClyLearningPreferencesButton, CLY_VOICES, offeredVoices, voiceLabel, displayedTeachingChoices, useLearningProfile, type TeachingOverrides } from './ClyLearningPreferences'
 import { CLY_PANEL_WIDTHS, resolveClyPanelWidth, useClyPanel, useClyPanelRoom } from './cly-panel'
@@ -367,6 +368,7 @@ export function ClyCompanion({
         <div className="col-start-1 row-start-1 flex min-h-16 min-w-0 flex-1 flex-col justify-center pl-[76px] sm:min-h-0 sm:pl-0"><p className="text-[15px] font-semibold leading-5 text-ink">Cly</p><p className="truncate text-xs leading-4 text-ink-muted">{dashboard ? 'Your progress' : questionLabel}</p></div>
         <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center justify-end gap-2 sm:contents">
           {renderHeaderActions ? renderHeaderActions(controls) : <ClyPastChatsButton questionId={questionId} mode={mode} disabled={controls.disabled} compact={compactHeader} onSelect={restoreConversation} />}
+          <ClyDoubtLogButton questionId={questionId} disabled={controls.disabled} />
           {showProgressControls ? <button type="button" onClick={() => void send('Summarize my progress so far.', 'summary')} disabled={!data || busy || voiceBusy} className="cly-icon-button" title="My progress" aria-label="My progress"><ChartNoAxesColumnIncreasing size={17} /></button> : null}
           <button type="button" onClick={() => { voice.clearTurns(); void load(true) }} disabled={!data || busy || voiceActive || !data.messages.length} className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line-2 bg-paper px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-paper-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo disabled:cursor-not-allowed disabled:opacity-40', compactHeader && '!px-2')}><RotateCcw aria-hidden="true" className="size-3.5" />New chat</button>
         </div>

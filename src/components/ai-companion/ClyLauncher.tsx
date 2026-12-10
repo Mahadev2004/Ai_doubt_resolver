@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 const ORB_SIZE = 64
 const HEADER_ORB_SIZE = 64
 const NUDGE_AFTER_MS = 3 * 60 * 1000
-export const VOICE_ORB_SIZE = 168
+export const VOICE_ORB_SIZE = 84
 export const VOICE_ORB_GAP = 20
 // Reserve the full advisor height below the transcript, clear of the composer.
 export const VOICE_ORB_RESERVE = VOICE_ORB_SIZE + VOICE_ORB_GAP + 24

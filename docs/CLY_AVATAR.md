@@ -12,3 +12,6 @@ Restore the original liquid-glass orb for navigation and header; separate nonint
 
 ## 1.17.4
 Three approved face crops: Achernar (front-facing neutral expression), Puck (illustrated male portrait), Charon (white-haired supplied character). Advisor persists for entire open panel, using an in-flow reserved area above composer, with the original header orb retained on mobile and desktop. Mouth motion is playback amplitude only. Testing assets require rights clearance before commercial release.
+
+## Production parity
+Restored the approved cartoon renderer from AI_Tutor and its 84px advisor sizing. Photographic warp code is not used by the active avatar. Voice IDs: Achernar, Puck and Charon; original orb retained. Browser validation pending.

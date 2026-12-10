@@ -1,5 +1,15 @@
 # Connect Cly tutor 1.16.1 to Clymber
 
+## AI_Tutor parity update (10 December 2026)
+
+This integration build now matches the testing repository's approved cartoon-avatar renderer and 84 × 84 px advisor size (AI_Tutor commit `06991d55dd122df2d7fedeba7fef6cf6da7cd735`). Achernar, Puck and Charon retain their three original cartoons. The 64px liquid-glass header orb and closed launcher are unchanged. Photo deformation is not used.
+
+- Copy the entire companion subtree, including `ClyDoubtLog.tsx`, and `src/lib/doubt-log.ts` into the host's matching `src/lib/doubt-log.ts` path. Copy the audio subtree and `public/audio/phoneme-worker.mjs` if supporting the opt-in experimental recognizer; default playback is acoustic and requires no model download. Preserve the scoped host styles and existing Next.js bridge mounts.
+- Doubt log uses the existing authenticated `/session`, `/questions` and `/conversations` endpoints. It preserves question authorization and hint/explanation filtering. It shows saved text and voice transcripts with question, topic, equations and interruption flags and exports via browser Save as PDF. No additional audio storage. Existing history limit is 40 chats per question.
+- **Product scope:** the dashboard bridge may have no authorized question IDs; in that case the learner must open an authorized question to export its log. A full account-wide cross-topic archive requires a separate host-authorized history contract; do not bypass question access or hint-mode filtering to imitate the demo.
+- ADR-specific production Node service, signed host identity, database, lazy KaTeX loading, reviewed visuals and cost settings are retained. Do not replace these with the standalone review Worker or demo login.
+- Run `npm ci`, `npm run typecheck`, `npm run typecheck:integration` and `npm run test:integration-regression` before shipping. Verify voice, all three avatars, 84px sizing, account switching, question access, Hindi/math PDF printing and existing host layout in staging.
+
 ## 1.16.1 integration update
 
 - Deploy the Node service with `data/reviewed-visuals.json`; the reviewed diagram lookup matches exact question wording (independent of site IDs). Signed explain-mode questions can supply their own validated reviewed visuals. See [reviewed visuals](../docs/REVIEWED_VISUALS.md). Do not expose the data or reference solutions to the browser.
