@@ -7,6 +7,7 @@ import { requestedDiagram } from './reviewed-visuals.mjs'
 import { identityReply, isIdentityQuestion } from './conduct.mjs'
 import { usageSection } from './cost.mjs'
 import { cachedDiagramNote, diagramIn } from './visual-cache.mjs'
+import { repairEscapedBreaks } from '../src/lib/math-transcript.mjs'
 
 export class ProviderError extends Error {
   constructor(code, message, status = 502) { super(message); this.name = 'ProviderError'; this.code = code; this.status = status }
@@ -55,13 +56,33 @@ export function parseTextResponse(data) {
   }
   const parts = candidate.content?.parts
   if (!Array.isArray(parts) || parts.some(part => part.functionCall || part.inlineData)) throw new ProviderError('GEMINI_FORMAT', 'Gemini returned an unexpected reply format. Please retry.')
-  const raw = parts.filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join('')
-  let parsed
-  try { parsed = JSON.parse(raw) } catch { throw new ProviderError('GEMINI_FORMAT', 'Gemini returned an invalid reply format. Please retry.') }
-  if (!parsed || Array.isArray(parsed) || Object.keys(parsed).length !== 1 || typeof parsed.answer !== 'string' || !parsed.answer.trim() || parsed.answer.length > 9000) throw new ProviderError('GEMINI_FORMAT', 'Gemini returned an invalid reply format. Please retry.')
+  const answer = textAnswer(parts.filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join(''))
+  if (!answer || answer.length > 9000) throw new ProviderError('GEMINI_FORMAT', 'Gemini returned an invalid reply format. Please retry.')
   // UI also renders through a text/math renderer; never execute provider HTML.
-  if (/<\/?(?:script|iframe|object|embed|style|img|svg)\b/i.test(parsed.answer)) throw new ProviderError('GEMINI_FORMAT', 'Gemini returned an unsupported reply format. Please retry.')
-  return parsed.answer.trim()
+  if (/<\/?(?:script|iframe|object|embed|style|img|svg)\b/i.test(answer)) throw new ProviderError('GEMINI_FORMAT', 'Gemini returned an unsupported reply format. Please retry.')
+  return answer
+}
+
+/**
+ * Text replies are plain Markdown + LaTeX (since 1.17.5). Asking for JSON made the model escape
+ * every LaTeX backslash and line break by hand; when it got that wrong a literal "\n" appeared
+ * next to equations, and invalid JSON failed the whole reply. A reply that is still a JSON object
+ * with only "answer" (an older habit) is unwrapped, and one wrapped whole in a Markdown fence is
+ * unwrapped too. Leftover escaped line breaks are repaired.
+ */
+function textAnswer(raw) {
+  let text = raw.trim()
+  if (text.startsWith('{') && text.endsWith('}')) {
+    let parsed
+    try { parsed = JSON.parse(text) } catch { parsed = undefined }
+    if (parsed !== undefined) {
+      if (!parsed || Array.isArray(parsed) || Object.keys(parsed).length !== 1 || typeof parsed.answer !== 'string') throw new ProviderError('GEMINI_FORMAT', 'Gemini returned an invalid reply format. Please retry.')
+      text = parsed.answer.trim()
+    }
+  }
+  const fenced = text.match(/^```(?:markdown|md|text)?[ \t]*\n([\s\S]*?)\n```$/i)
+  if (fenced && !fenced[1].includes('```')) text = fenced[1].trim()
+  return repairEscapedBreaks(text).trim()
 }
 
 export function buildTextRequest(question, message, history, options = {}) {
@@ -71,11 +92,7 @@ export function buildTextRequest(question, message, history, options = {}) {
   return {
     systemInstruction: { parts: [{ text: [buildTutorInstruction(question, { ...options, explanationFeedback }), effectiveMode(question, options.mode) === 'hint' ? null : cachedDiagramNote(question, message)].filter(Boolean).join('\n\n') }] },
     contents: [...previous.map(turn => ({ role: turn.role, parts: [{ text: turn.text }] })), { role: 'user', parts: [{ text: message }] }],
-    generationConfig: {
-      maxOutputTokens: 4096,
-      responseMimeType: 'application/json',
-      responseJsonSchema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false },
-    },
+    generationConfig: { maxOutputTokens: 4096, responseMimeType: 'text/plain' },
   }
 }
 
@@ -84,10 +101,7 @@ export function buildDashboardTextRequest(dashboard, message, history, { languag
   return {
     systemInstruction: { parts: [{ text: buildDashboardInstruction(dashboard, { language, teachingStyle, learnerProfile }) }] },
     contents: [...previous.map(turn => ({ role: turn.role, parts: [{ text: turn.text }] })), { role: 'user', parts: [{ text: message }] }],
-    generationConfig: {
-      maxOutputTokens: 4096, responseMimeType: 'application/json',
-      responseJsonSchema: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false },
-    },
+    generationConfig: { maxOutputTokens: 4096, responseMimeType: 'text/plain' },
   }
 }
 
