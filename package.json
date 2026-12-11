@@ -12,7 +12,7 @@
     "check:api": "node scripts/check-api.mjs",
     "typecheck": "tsc --noEmit",
     "typecheck:integration": "tsc -p integration/typecheck/tsconfig.json",
-    "test:integration-regression": "node --import tsx --test tests/board-focus.test.mjs tests/frontend-audio.test.mjs tests/guided-visual.test.mjs tests/seating-diagram-fallback.test.mjs tests/seating-state-sync.test.mjs tests/diagram-labels.test.mjs tests/board-session.test.mjs tests/reviewed-visuals.test.mjs tests/voice-idle-config.test.mjs tests/live.test.mjs tests/explanation-style.test.mjs tests/teaching-math.test.mjs tests/voice-cost.test.mjs tests/visual-cache.test.mjs tests/prompt-cost.test.mjs tests/katex-lazy.test.ts tests/avatar.test.mjs tests/doubt-log.test.mjs tests/text-format.test.mjs"
+    "test:integration-regression": "node --import tsx --test tests/board-focus.test.mjs tests/frontend-audio.test.mjs tests/guided-visual.test.mjs tests/seating-diagram-fallback.test.mjs tests/seating-state-sync.test.mjs tests/diagram-labels.test.mjs tests/board-session.test.mjs tests/reviewed-visuals.test.mjs tests/voice-idle-config.test.mjs tests/live.test.mjs tests/explanation-style.test.mjs tests/teaching-math.test.mjs tests/voice-cost.test.mjs tests/visual-cache.test.mjs tests/prompt-cost.test.mjs tests/katex-lazy.test.ts tests/avatar.test.mjs tests/doubt-log.test.mjs"
   },
   "dependencies": {
     "katex": "0.19.1",

@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { normalizeMathTranscript, repairEscapedBreaks } from '../../lib/math-transcript.mjs'
+import { normalizeMathTranscript } from '../../lib/math-transcript.mjs'
 import { mayHoldMath, useKatexEngine, useLoadKatex } from './katex-loader'
 
 import { ClyMathText as MathText } from './ClyMathText'
@@ -36,8 +36,7 @@ export function ClyMarkdown({ content, className, final = true, knownMath, mark,
   // that may hold an equation starts the download; plain prose never does.
   useKatexEngine()
   useLoadKatex(mayHoldMath(content))
-  // repairEscapedBreaks: replies saved before this fix can hold a literal "\n" beside equations.
-  const protectedMath = protectMath(formatMathProse(normalizeMathTranscript(repairEscapedBreaks(content), { final, knownMath }), final))
+  const protectedMath = protectMath(formatMathProse(normalizeMathTranscript(content, { final, knownMath }), final))
   const lines = protectedMath.text.split('\n')
   const restore = protectedMath.restore
   const blocks: ReactNode[] = []
