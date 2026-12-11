@@ -136,6 +136,66 @@ function invocationAt(text, start) {
   return { end: text.length, incomplete: true };
 }
 
+// LaTeX commands that begin with "\n". A literal backslash-n followed by one of these is
+// mathematics, not an escaped line break.
+const N_COMMANDS = new Set(['nabla', 'natural', 'ne', 'nearrow', 'neg', 'negmedspace', 'negthickspace',
+  'negthinspace', 'neq', 'newline', 'nexists', 'ngeq', 'ngeqq', 'ngeqslant', 'ngtr', 'ni', 'nLeftarrow', 'nleftarrow',
+  'nLeftrightarrow', 'nleftrightarrow', 'nleq', 'nleqq', 'nleqslant', 'nless', 'nmid', 'nobreakspace', 'nolimits',
+  'nonumber', 'normalsize', 'not', 'notag', 'notin', 'notni', 'nparallel', 'nprec', 'npreceq', 'nRightarrow',
+  'nrightarrow', 'nshortmid', 'nshortparallel', 'nsim', 'nsubseteq', 'nsubseteqq', 'nsucc', 'nsucceq', 'nsupseteq',
+  'nsupseteqq', 'ntriangleleft', 'ntrianglelefteq', 'ntriangleright', 'ntrianglerighteq', 'nu', 'nVDash', 'nVdash',
+  'nvDash', 'nvdash', 'nwarrow']);
+const MATH_ENVIRONMENTS = /^(?:aligned|align\*?|gathered|gather\*?|equation\*?|cases|matrix|pmatrix|bmatrix|vmatrix)$/;
+
+/**
+ * Turn leftover escaped line breaks (the two characters backslash and n, sometimes preceded by
+ * backslash-r) back into real line breaks. A model writing LaTeX inside an escaped string can
+ * emit them next to equations, where they showed up as a visible "\n". LaTeX commands such as
+ * \neq, \nabla or \nu, TeX row breaks (\\) and code spans or fences (visual JSON) are kept.
+ * Inside a math span the break becomes a space, which keeps the expression intact.
+ */
+export function repairEscapedBreaks(text) {
+  if (typeof text !== 'string' || !/\\[nr]/.test(text)) return typeof text === 'string' ? text : '';
+  let out = '';
+  let at = 0;
+  let mathClose = null;
+  while (at < text.length) {
+    const char = text[at];
+    if (!mathClose && char === '`') {
+      const marker = text.slice(at).match(/^`+/)[0];
+      const close = text.indexOf(marker, at + marker.length);
+      const end = close < 0 ? text.length : close + marker.length;
+      out += text.slice(at, end); at = end; continue;
+    }
+    if (!mathClose && text.startsWith('$$', at)) { mathClose = '$$'; out += '$$'; at += 2; continue; }
+    if (mathClose === '$$' && text.startsWith('$$', at)) { mathClose = null; out += '$$'; at += 2; continue; }
+    if (char !== '\\') { out += char; at += 1; continue; }
+    const next = text[at + 1];
+    if (next === undefined) { out += char; at += 1; continue; }
+    if (next === '\\') { out += '\\\\'; at += 2; continue; }
+    if (mathClose && mathClose !== '$$' && text.startsWith(mathClose, at)) {
+      out += mathClose; at += mathClose.length; mathClose = null; continue;
+    }
+    if (!mathClose && (next === '[' || next === '(')) { mathClose = next === '[' ? '\\]' : '\\)'; out += char + next; at += 2; continue; }
+    if (!mathClose) {
+      const environment = text.slice(at).match(/^\\begin\{([^}]+)\}/);
+      if (environment && MATH_ENVIRONMENTS.test(environment[1])) {
+        mathClose = `\\end{${environment[1]}}`; out += environment[0]; at += environment[0].length; continue;
+      }
+    }
+    const word = text.slice(at + 1).match(/^[A-Za-z]+/)?.[0] ?? '';
+    const crlf = word === 'r' && text.startsWith('\\n', at + 2);
+    if ((next === 'n' && !N_COMMANDS.has(word)) || crlf) {
+      out += mathClose ? ' ' : '\n';
+      at += crlf ? 4 : 2;
+      continue;
+    }
+    // Any other command (\frac, \neq, \right ...) is copied whole.
+    out += char + (word || next); at += 1 + (word.length || 1);
+  }
+  return out;
+}
+
 function equationKey(value) { return value.trim().replace(/\s+/g, ' '); }
 
 /**

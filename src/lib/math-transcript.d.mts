@@ -8,3 +8,6 @@ export function normalizeMathTranscript(text: string, options?: MathTranscriptOp
 
 /** Registers KaTeX for checking recovered equations (the server at start, the panel once loaded). */
 export function setLatexEngine(katex: { renderToString(latex: string, options?: object): string } | null): void;
+
+/** Turn leftover escaped line breaks (a literal backslash-n) into real ones, keeping LaTeX commands and code. */
+export function repairEscapedBreaks(text: string): string;
