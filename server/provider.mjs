@@ -7,6 +7,7 @@ import { requestedDiagram } from './reviewed-visuals.mjs'
 import { identityReply, isIdentityQuestion } from './conduct.mjs'
 import { usageSection } from './cost.mjs'
 import { cachedDiagramNote, diagramIn } from './visual-cache.mjs'
+import { repairEscapedBreaks } from '../src/lib/math-transcript.mjs'
 
 export class ProviderError extends Error {
   constructor(code, message, status = 502) { super(message); this.name = 'ProviderError'; this.code = code; this.status = status }
@@ -61,7 +62,10 @@ export function parseTextResponse(data) {
   if (!parsed || Array.isArray(parsed) || Object.keys(parsed).length !== 1 || typeof parsed.answer !== 'string' || !parsed.answer.trim() || parsed.answer.length > 9000) throw new ProviderError('GEMINI_FORMAT', 'Gemini returned an invalid reply format. Please retry.')
   // UI also renders through a text/math renderer; never execute provider HTML.
   if (/<\/?(?:script|iframe|object|embed|style|img|svg)\b/i.test(parsed.answer)) throw new ProviderError('GEMINI_FORMAT', 'Gemini returned an unsupported reply format. Please retry.')
-  return parsed.answer.trim()
+  // The model writes LaTeX inside a JSON string, so it sometimes escapes a line break twice and
+  // a literal "\n" would show beside an equation. Only that is repaired here; the request, the
+  // prompt and diagram fences are unchanged.
+  return repairEscapedBreaks(parsed.answer.trim()).trim()
 }
 
 export function buildTextRequest(question, message, history, options = {}) {
