@@ -39,7 +39,7 @@ export function displayedTeachingChoices(profile: LearningProfile | null, overri
     ?? offered(fallbacks.fallbackVoice)
     ?? voices[0]
     ?? CLY_DEFAULT_VOICE
-  return { language: overrides.language ?? preferences?.language ?? 'auto', teachingStyle: style, voice }
+  return { language: 'auto' as const, teachingStyle: style, voice }
 }
 
 /** Scoped to the authenticated mounted companion; no browser-persisted identity or preferences. */
@@ -167,7 +167,6 @@ export function ClyLearningPreferencesButton({ resource, scope, disabled, voiceA
               <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={draft.enabled} onChange={event => { setSaved(false); setDraft({ ...draft, enabled: event.target.checked }) }} className="mt-1 accent-indigo" /><span>Use my teaching preferences and learn from my explanation feedback<span className="mt-1 block text-xs leading-5 text-ink-muted">Pausing stops applying preferences and recording new explanation feedback. Chats and progress still work normally.</span></span></label>
               <div className="grid min-w-0 gap-4 sm:grid-cols-2">
                 <label className="min-w-0 text-xs font-medium">Explanation approach<select className={field} value={draft.preferences.approach} onChange={event => setPreference('approach', event.target.value as LearningPreferences['approach'])}><option value="auto">Adapt from my feedback</option>{EXPLANATION_APPROACHES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-                <label className="min-w-0 text-xs font-medium">Reply language<select className={field} value={draft.preferences.language} onChange={event => setPreference('language', event.target.value as LearningPreferences['language'])}><option value="auto">Match my request</option><option value="en">English</option><option value="hi">Hindi / Hinglish</option></select></label>
                 <label className="min-w-0 text-xs font-medium">Explanation pace<select className={field} value={draft.preferences.pace} onChange={event => setPreference('pace', event.target.value as LearningPreferences['pace'])}><option value="normal">Normal pace</option><option value="slow">Slower, smaller chunks</option></select></label>
                 <label className="min-w-0 text-xs font-medium sm:col-span-2">Voice<select className={field} value={draft.preferences.voice === defaultVoice ? 'auto' : draft.preferences.voice} onChange={event => setPreference('voice', event.target.value)}><option value="auto">Default ({defaultVoice})</option>{voices.filter(name => name !== defaultVoice).map(name => <option key={name} value={name}>{name}</option>)}</select></label>
               </div>

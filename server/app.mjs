@@ -55,7 +55,7 @@ function resolvePreferences(body, config, profile, { tone } = {}) {
   const savedStyle = saved?.teachingStyle && saved.teachingStyle !== 'auto' ? saved.teachingStyle : undefined
   const savedVoice = VOICES.includes(saved?.voice) ? saved.voice : undefined
   const style = teachingStyle(body.teachingStyle ?? tone ?? savedStyle ?? body.fallbackTeachingStyle, config)
-  const selectedLanguage = language(body.language ?? saved?.language)
+  const selectedLanguage = 'auto'
   // Voice identity is an independent student choice, never selected by teaching attitude.
   const voice = body.voice ?? savedVoice ?? body.fallbackVoice ?? config.voiceName ?? DEFAULT_VOICE
   return { selectedLanguage, style, voice }
