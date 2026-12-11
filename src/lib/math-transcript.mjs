@@ -136,29 +136,47 @@ function invocationAt(text, start) {
   return { end: text.length, incomplete: true };
 }
 
-// LaTeX commands that begin with "\n". A literal backslash-n followed by one of these is
-// mathematics, not an escaped line break.
-const N_COMMANDS = new Set(['nabla', 'natural', 'ne', 'nearrow', 'neg', 'negmedspace', 'negthickspace',
-  'negthinspace', 'neq', 'newline', 'nexists', 'ngeq', 'ngeqq', 'ngeqslant', 'ngtr', 'ni', 'nLeftarrow', 'nleftarrow',
-  'nLeftrightarrow', 'nleftrightarrow', 'nleq', 'nleqq', 'nleqslant', 'nless', 'nmid', 'nobreakspace', 'nolimits',
-  'nonumber', 'normalsize', 'not', 'notag', 'notin', 'notni', 'nparallel', 'nprec', 'npreceq', 'nRightarrow',
-  'nrightarrow', 'nshortmid', 'nshortparallel', 'nsim', 'nsubseteq', 'nsubseteqq', 'nsucc', 'nsucceq', 'nsupseteq',
-  'nsupseteqq', 'ntriangleleft', 'ntrianglelefteq', 'ntriangleright', 'ntrianglerighteq', 'nu', 'nVDash', 'nVdash',
-  'nvDash', 'nvdash', 'nwarrow']);
+// LaTeX commands that begin with "\n". Outside a math span, a literal backslash-n followed by one
+// of these is mathematics, not an escaped line break. Inside a math span any \n followed by a
+// letter is kept as a command.
+const N_COMMANDS = new Set(['nabla', 'natural', 'ncong', 'ne', 'nearrow', 'neg', 'negmedspace', 'negthickspace',
+  'negthinspace', 'neq', 'newcommand', 'newline', 'nexists', 'ngeq', 'ngeqq', 'ngeqslant', 'ngtr', 'ni', 'nLeftarrow',
+  'nleftarrow', 'nLeftrightarrow', 'nleftrightarrow', 'nleq', 'nleqq', 'nleqslant', 'nless', 'nmid', 'nobreak',
+  'nobreakspace', 'nolimits', 'nonumber', 'normalfont', 'normalsize', 'not', 'notag', 'notin', 'notni', 'nparallel',
+  'nprec', 'npreceq', 'nRightarrow', 'nrightarrow', 'nshortmid', 'nshortparallel', 'nsim', 'nsubset', 'nsubseteq',
+  'nsubseteqq', 'nsucc', 'nsucceq', 'nsupset', 'nsupseteq', 'nsupseteqq', 'ntriangleleft', 'ntrianglelefteq',
+  'ntriangleright', 'ntrianglerighteq', 'nu', 'nVDash', 'nVdash', 'nvDash', 'nvdash', 'nwarrow']);
 const MATH_ENVIRONMENTS = /^(?:aligned|align\*?|gathered|gather\*?|equation\*?|cases|matrix|pmatrix|bmatrix|vmatrix)$/;
+
+/**
+ * Where a single-dollar span that opens at `at` closes, using the renderer's rules (one line,
+ * no padding, not a price such as "$5 to $10"), or -1. A literal backslash-n is still one line.
+ */
+function singleDollarClose(text, at) {
+  for (let end = at + 1; end < text.length; end += 1) {
+    if (text[end] === '\n') return -1;
+    if (text[end] === '\\') { end += 1; continue; }
+    if (text[end] !== '$') continue;
+    const value = text.slice(at + 1, end);
+    if (!value.trim() || value.trim() !== value || (/^\d/.test(value) && /\d/.test(text[end + 1] ?? ''))) return -1;
+    return end;
+  }
+  return -1;
+}
 
 /**
  * Turn leftover escaped line breaks (the two characters backslash and n, sometimes preceded by
  * backslash-r) back into real line breaks. A model writing LaTeX inside an escaped string can
  * emit them next to equations, where they showed up as a visible "\n". LaTeX commands such as
- * \neq, \nabla or \nu, TeX row breaks (\\) and code spans or fences (visual JSON) are kept.
- * Inside a math span the break becomes a space, which keeps the expression intact.
+ * \neq, \nabla or \ncong, TeX row breaks (\\) and code spans or fences (visual JSON) are kept.
+ * Inside a math span a break becomes a space, which keeps the expression intact.
  */
 export function repairEscapedBreaks(text) {
   if (typeof text !== 'string' || !/\\[nr]/.test(text)) return typeof text === 'string' ? text : '';
   let out = '';
   let at = 0;
   let mathClose = null;
+  let dollarEnd = -1;
   while (at < text.length) {
     const char = text[at];
     if (!mathClose && char === '`') {
@@ -169,11 +187,17 @@ export function repairEscapedBreaks(text) {
     }
     if (!mathClose && text.startsWith('$$', at)) { mathClose = '$$'; out += '$$'; at += 2; continue; }
     if (mathClose === '$$' && text.startsWith('$$', at)) { mathClose = null; out += '$$'; at += 2; continue; }
+    if (!mathClose && char === '$') {
+      const end = singleDollarClose(text, at);
+      if (end > at) { mathClose = '$'; dollarEnd = end; }
+      out += char; at += 1; continue;
+    }
+    if (mathClose === '$' && at === dollarEnd) { mathClose = null; out += char; at += 1; continue; }
     if (char !== '\\') { out += char; at += 1; continue; }
     const next = text[at + 1];
     if (next === undefined) { out += char; at += 1; continue; }
     if (next === '\\') { out += '\\\\'; at += 2; continue; }
-    if (mathClose && mathClose !== '$$' && text.startsWith(mathClose, at)) {
+    if (mathClose && mathClose.startsWith('\\') && text.startsWith(mathClose, at)) {
       out += mathClose; at += mathClose.length; mathClose = null; continue;
     }
     if (!mathClose && (next === '[' || next === '(')) { mathClose = next === '[' ? '\\]' : '\\)'; out += char + next; at += 2; continue; }
@@ -185,7 +209,9 @@ export function repairEscapedBreaks(text) {
     }
     const word = text.slice(at + 1).match(/^[A-Za-z]+/)?.[0] ?? '';
     const crlf = word === 'r' && text.startsWith('\\n', at + 2);
-    if ((next === 'n' && !N_COMMANDS.has(word)) || crlf) {
+    // In math, \n followed by letters is a command (\ncong, \nsubset ...); only a bare \n is a break.
+    const command = mathClose ? word.length > 1 : N_COMMANDS.has(word);
+    if ((next === 'n' && !command) || crlf) {
       out += mathClose ? ' ' : '\n';
       at += crlf ? 4 : 2;
       continue;
