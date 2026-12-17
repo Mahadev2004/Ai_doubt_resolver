@@ -1,6 +1,6 @@
 import type { VoiceEvent } from './voice-session'
 
-export type GuidedStep = { id:string; visual?:unknown; equation?:unknown; start:number; end:number; buffers:AudioBuffer[]; captionAligned?:boolean }
+export type GuidedStep = { id:string; visual?:unknown; equation?:unknown; pinned?:unknown[]; start:number; end:number; buffers:AudioBuffer[]; captionAligned?:boolean }
 const MAX_STEPS=96
 const MAX_REPLAY_SECONDS=120
 
@@ -17,13 +17,19 @@ export class GuidedTimeline {
   enqueue(event:VoiceEvent, now:number, queuedUntil:number) {
     if(typeof event.id!=='string'||(!event.visual&&!event.equation)) return
     this.tick(now)
-    let carry:unknown;
-    if(this.nextTurn) {carry=this.steps.slice(0,this.active+1).reverse().find(s=>s.visual)?.visual;this.reset()}
+    let carry:unknown; let pinned:unknown[]|undefined
+    if(this.nextTurn) {
+      const shown=this.steps.slice(0,this.active+1)
+      carry=[...shown].reverse().find(s=>s.visual)?.visual
+      // A follow-up on the same board keeps the equations already pinned beside it; a new diagram starts clean.
+      if(!event.visual) pinned=[...(shown[0]?.pinned??[]),...shown.map(s=>s.equation).filter(Boolean)].slice(-4)
+      this.reset()
+    }
     // A newly queued turn must not be marked finished at the previous turn's audio boundary.
     this.completeAt=null
     const boundary=Math.max(now,this.steps.at(-1)?.start??0,queuedUntil-(event.captionAligned?0.8:0));
     if(this.steps.length>=MAX_STEPS) return
-    const step:GuidedStep={id:event.id,visual:event.visual??carry,equation:event.equation,start:boundary,end:boundary,buffers:[],captionAligned:event.captionAligned===true}
+    const step:GuidedStep={id:event.id,visual:event.visual??carry,equation:event.equation,...(pinned?.length?{pinned}:{}),start:boundary,end:boundary,buffers:[],captionAligned:event.captionAligned===true}
     // Several cues may precede the same audio chunk; commit the earlier cue at the shared boundary rather than blocking the queue.
     // A caption may arrive just after its audio. Schedule against the output clock with bounded lookback.
     if(this.pending)this.pending=null;

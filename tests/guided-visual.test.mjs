@@ -52,3 +52,22 @@ test('late final cue is not stranded when no further PCM arrives',()=>{
  t.enqueue({id:'last',visual:{}},1,2);t.complete(2);t.tick(2)
  assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'last')
 })
+
+test('equations stay pinned on the board after later steps and across a follow-up on the same diagram',async()=>{
+ const { pinnedEquations } = await import('../src/components/ai-companion/ClyGuidedStage.tsx')
+ const events=[];const t=new GuidedTimeline(e=>events.push(e))
+ const eq=(id,latex)=>({id,latex})
+ t.enqueue({id:'fig',visual:{type:'bar_chart'}},0,0);t.audio({duration:1},0)
+ t.enqueue({id:'e1',equation:eq('e1','A = 1/6')},0,1);t.audio({duration:1},1)
+ t.enqueue({id:'lit',visual:{type:'bar_chart',focusTargets:['bar:0']}},0,2);t.audio({duration:1},2)
+ t.tick(2.5)
+ // The highlight step has no equation of its own; the earlier one is still pinned.
+ assert.deepEqual(pinnedEquations(t.steps,t.active).map(e=>e.latex),['A = 1/6'])
+ t.complete(3);t.tick(3)
+ // A follow-up on the same board carries the equation; a new diagram does not.
+ t.enqueue({id:'e2',equation:eq('e2','B = 1/3')},3,3);t.audio({duration:1},3);t.tick(3.1)
+ assert.deepEqual(pinnedEquations(t.steps,t.active).map(e=>e.latex),['A = 1/6','B = 1/3'])
+ t.complete(4);t.tick(4)
+ t.enqueue({id:'new',visual:{type:'venn'}},4,4);t.tick(4.1)
+ assert.deepEqual(pinnedEquations(t.steps,t.active),[])
+})

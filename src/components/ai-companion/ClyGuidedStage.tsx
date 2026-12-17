@@ -21,6 +21,8 @@ export function ClyGuidedStage({steps,index,voiceActive,paused,finished,pause,re
   const selected=steps[current]
   const figure=steps.slice(0,current+1).reverse().find(s=>s.visual)?.visual as ClyVisualSpec|undefined
   const equation=readMathSnippets(selected?.equation?[selected.equation]:[])?.[0]
+  // Every equation so far stays pinned beside the diagram, so speech captions cannot scroll it away.
+  const equations=pinnedEquations(steps,current)
   const canReplay=!voiceActive&&steps.some(s=>s.buffers.length)
   async function replay(all:boolean){
     if(!canReplay)return
@@ -46,8 +48,18 @@ export function ClyGuidedStage({steps,index,voiceActive,paused,finished,pause,re
   const label=(figure && 'caption' in figure ? figure.caption : undefined)??equation?.caption??'Follow Cly’s explanation'
   return <section aria-label="Guided visual stage" className="shrink-0 min-w-0 border-y border-line bg-paper px-3 py-2" style={{maxHeight:expanded?'66%':'44%',display:'flex',flexDirection:'column'}}>
     <div className="flex flex-wrap items-center justify-between gap-1 text-xs"><span className="font-semibold text-ink">Teaching board</span><div className="flex gap-2"><button type="button" className="text-indigo" onClick={()=>{setPinned(!pinned);onPinnedChange(!pinned)}}>{pinned?'Unpin':'Pin'}</button>{pinned?<button type="button" className="text-indigo" onClick={()=>setExpanded(v=>!v)}>{expanded?'Shrink':'Expand'}</button>:null}</div></div>
-    {pinned?<><div className="min-h-0 overflow-auto overscroll-contain" aria-label={label}>{figure?<ClyVisual visual={figure} onAsk={onAsk}/>:null}</div>{equation?<div className="shrink-0 max-h-[40%] overflow-auto rounded-lg bg-indigo-tint p-2 ring-1 ring-indigo/30"><ClyMathText text={"\\["+equation.latex+"\\]"} />{equation.caption?<p className="text-xs text-ink-2">{equation.caption}</p>:null}</div>:null}<div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px]">
+    {pinned?<><div className="min-h-0 overflow-auto overscroll-contain" aria-label={label}>{figure?<ClyVisual visual={figure} onAsk={onAsk}/>:null}</div>{equations.length?<div aria-label="Pinned equations" className="shrink-0 max-h-[40%] space-y-1 overflow-auto">{equations.map(item=><div key={item.id} className={item.latex===equation?.latex?'rounded-lg bg-indigo-tint p-2 ring-1 ring-indigo/30':'rounded-lg bg-paper-2 p-2'}><ClyMathText text={"\\["+item.latex+"\\]"} />{item.caption?<p className="text-xs text-ink-2">{item.caption}</p>:null}</div>)}</div>:null}<div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px]">
     {!voiceActive?<><button type="button" className="cly-chip !py-1 !text-xs" disabled={current===0} onClick={()=>setReview(current-1)}>Previous step</button><button type="button" className="cly-chip !py-1 !text-xs" disabled={current>=steps.length-1} onClick={()=>setReview(current+1)}>Next step</button></>:null}
     </div>{voiceActive?<p className="text-center text-[10px] text-ink-muted">{paused?'Paused briefly; resumes automatically to protect the live connection.':'Tap a highlighted part to ask about it. Speak to ask a follow-up.'}</p>:null}</>:<p className="text-xs text-ink-muted">Visual hidden. Pin to follow the explanation.</p>}
   </section>
+}
+
+/** The distinct equations shown up to this step (with those carried from the last turn), newest last, at most four. */
+export function pinnedEquations(steps:GuidedStep[],current:number){
+  const seen=new Map<string,unknown>()
+  for(const item of [...(steps[0]?.pinned??[]),...steps.slice(0,current+1).map(s=>s.equation)]){
+    const latex=(item as {latex?:unknown}|undefined)?.latex
+    if(typeof latex==='string'){seen.delete(latex);seen.set(latex,item)}
+  }
+  return readMathSnippets([...seen.values()].slice(-4))??[]
 }
