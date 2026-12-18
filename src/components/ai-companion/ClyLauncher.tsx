@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ClyOrb } from './ClyOrb'
 import type { ClyOrbState } from './cly-orb-state'
-import { CLY_PANEL_WIDTHS, useClyPanel } from './cly-panel'
+import { CLY_PANEL_SIZE, useClyPanel } from './cly-panel'
 import { cn } from '@/lib/utils'
 
 const ORB_SIZE = 64
@@ -23,7 +23,7 @@ export function ClyLauncher({
   voiceConnecting?: boolean; composerTop?: number | null; voiceLevelRef?: { current: number };
   voiceName?: string; voicePaused?: boolean; showHelpLabel?: boolean; className?: string
 }) {
-  const { hasAsked, width } = useClyPanel()
+  const { hasAsked } = useClyPanel()
   const [mounted, setMounted] = useState(false)
   const [dwellReached, setDwellReached] = useState(false)
   useEffect(() => setMounted(true), [])
@@ -36,8 +36,7 @@ export function ClyLauncher({
   if (!mounted) return null
   const nudging = !open && (showHelpLabel || (dwellReached && !hasAsked))
   const size = open ? HEADER_ORB_SIZE : ORB_SIZE
-  const panelWidth = CLY_PANEL_WIDTHS[width].px
-  const position = open ? { right: panelWidth - 16 - size, top: 48 }
+  const position = open ? { right: `calc(${CLY_PANEL_SIZE} - ${16 + size}px)`, top: 48 }
     : { right: 20, bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))' }
   return createPortal(
     <>
