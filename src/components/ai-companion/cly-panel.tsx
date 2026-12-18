@@ -89,11 +89,15 @@ export type ClyRequestedPanelWidth = Exclude<ClyPanelWidth, 'compact'>
  */
 export const CLY_TAB_BULGE_PX = 56
 
+/**
+ * The docked panel covers half the screen, so equations and diagrams have room to read
+ * (asked for on 18 Dec 2026). Every width below shares it; they differ only in their rail.
+ */
+export const CLY_PANEL_SIZE = '50vw'
+
 export const CLY_PANEL_WIDTHS: Record<
   ClyPanelWidth,
   {
-    /** Docked width of the panel. */
-    px: number
     /** The panel's own width, applied to the `<aside>`. */
     widthClass: string
     /** The margin the dashboard shell holds open for it. */
@@ -109,41 +113,33 @@ export const CLY_PANEL_WIDTHS: Record<
   }
 > = {
   wide: {
-    px: 49 * 16,
-    widthClass: '!w-[49rem] !max-w-[49rem]',
-    marginClass: 'lg:mr-[49rem]',
+    widthClass: '!w-[50vw] !max-w-[50vw]',
+    marginClass: 'lg:mr-[50vw]',
     rail: 72,
     railReserveClass: 'lg:pr-[128px]',
   },
   narrow: {
-    px: 36 * 16,
-    widthClass: '!w-[36rem] !max-w-[36rem]',
-    marginClass: 'lg:mr-[36rem]',
+    widthClass: '!w-[50vw] !max-w-[50vw]',
+    marginClass: 'lg:mr-[50vw]',
     rail: 44,
     railReserveClass: 'lg:pr-[100px]',
   },
-  // #539's width, for laptop screens. A diagram is tapped to see it full size.
   compact: {
-    px: 28 * 16,
-    widthClass: '!w-[28rem] !max-w-[28rem]',
-    marginClass: 'lg:mr-[28rem]',
+    widthClass: '!w-[50vw] !max-w-[50vw]',
+    marginClass: 'lg:mr-[50vw]',
     rail: 44,
     railReserveClass: 'lg:pr-[100px]',
   },
 }
 
 /**
- * The screen widths a docked panel needs to leave the page about 600 pixels
- * with the sidebar pinned (256 px): the width itself + 256 + 600.
- *
- * The panel docks from 1024 px. At 49rem from there, a 1280 px laptop with
- * the sidebar pinned had 240 px left for the question and a 1024 px screen had
- * none. So a surface asks for a width and gets it only where it fits.
+ * Screen widths at which a surface's requested width applies. The panel itself is always half the
+ * screen (CLY_PANEL_SIZE); these now pick only the closed tab's rail and the panel header's density.
  */
 export const CLY_PANEL_ROOM_QUERIES = {
-  /** 784 + 256 + 600 ≈ 1640; the next common screen width up. */
+  /** Wide screens, from 1680 px. */
   wide: '(min-width: 1680px)',
-  /** 576 + 256 + 600 ≈ 1432. */
+  /** From 1440 px. */
   narrow: '(min-width: 1440px)',
 } as const
 
@@ -185,7 +181,7 @@ export function useClyPanelRoom(): { wide: boolean; narrow: boolean } {
   return room
 }
 
-/** The width the panel docks at, or 0 when it is not taking up space. */
-export function clyDockedWidth(isOpen: boolean, width: ClyPanelWidth = 'wide'): number {
-  return isOpen ? CLY_PANEL_WIDTHS[width].px : 0
+/** The width in pixels the panel docks at (half the page), or 0 when it is not taking up space. */
+export function clyDockedWidth(isOpen: boolean, _width: ClyPanelWidth = 'wide'): number {
+  return isOpen && typeof document !== 'undefined' ? Math.round(document.documentElement.clientWidth / 2) : 0
 }
