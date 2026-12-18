@@ -12,7 +12,12 @@ test('explaining the question does not start solving, and a full solution comes 
     assert.match(prompt, /explain the question itself/)
     assert.match(prompt, /do not start solving it unless they ask for the solution/)
     assert.match(prompt, /give every step in one reply, in order, through to the final answer/)
-    assert.match(prompt, /do not stop after one step or ask whether to continue/)
+    assert.match(prompt, /at least the next three or four steps/)
+    assert.match(prompt, /never give a single step, and never stop to ask whether to continue/)
+    assert.match(prompt, /overrides any one-step pacing in the teaching style/)
+    // Time and work and the like get a demonstration diagram unasked.
+    assert.match(prompt, /add one demonstration diagram without being asked/)
+    assert.match(prompt, /time and work or pipes \(bar_chart/)
     assert.doesNotMatch(prompt, /explain two or three steps, then briefly ask whether to continue/)
   }
 })
@@ -38,4 +43,10 @@ test('spoken replies keep the slower teaching pace and give a full solution in o
 test('every teaching style asks for an unhurried pace', () => {
   for (const { id } of TEACHING_STYLES) assert.match(teachingStyleInstruction(id), /measured pace|unhurried/, id)
   assert.match(teachingStyleInstruction('strict'), /strict never means rushed/)
+})
+
+test('no teaching style asks for one step at a time when the learner wants the solution', async () => {
+  const { teachingStyleInstruction } = await import('../server/teaching-style.mjs')
+  assert.match(teachingStyleInstruction('soft'), /a requested full solution still comes in full in one reply/)
+  assert.match(teachingStyleInstruction('strict'), /when they asked for the solution, give it in full/)
 })

@@ -42,12 +42,13 @@ test('a store keeps the first diagram per question wording and nothing after', (
   store.close()
 })
 
-test('only an explicit request for the whole diagram is kept, never hint mode, states or step lists', () => {
+test('the first whole diagram is kept, asked for or not, never hint mode, states or step lists', () => {
   const saved = []
   const store = { saveCachedVisual: (key, visual) => { saved.push([key, visual]); return true } }
   assert.equal(rememberDiagram(store, question, 'diagram dikhao', triangle), true)
   assert.deepEqual(saved[0], [questionFingerprint(question), triangle])
-  assert.equal(rememberDiagram(store, question, 'why is BC 5?', triangle), false)
+  // A demonstration diagram drawn unasked is kept too.
+  assert.equal(rememberDiagram(store, question, 'why is BC 5?', triangle), true)
   assert.equal(rememberDiagram(store, question, 'show the diagram', triangle, 'hint'), false)
   assert.equal(rememberDiagram(store, { ...question, referenceStatus: 'needs_review' }, 'show the diagram', triangle), false)
   assert.equal(rememberDiagram(store, question, 'show the diagram after turn 3', triangle), false)
