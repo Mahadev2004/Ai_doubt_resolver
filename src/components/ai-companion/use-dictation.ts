@@ -12,9 +12,9 @@ export type Recognition = {
 }
 export type RecognitionConstructor = new () => Recognition
 
-/** The browser's own speech recognition, or null (Firefox has none). */
+/** The browser's own speech recognition, or null (Firefox has none; Brave has the API but blocks its speech service). */
 export function speechRecognition(): RecognitionConstructor | null {
-  if (typeof window === 'undefined') return null
+  if (typeof window === 'undefined' || 'brave' in navigator) return null
   const scope = window as unknown as { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor }
   return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null
 }
@@ -23,7 +23,7 @@ export function speechRecognition(): RecognitionConstructor | null {
  * Starts dictation: what the learner says is written after `prefix`, words still being heard
  * included, and replaced as they firm up. Runs in the browser; nothing is sent to Cly's server.
  */
-export function startDictation(Ctor: RecognitionConstructor, prefix: string, { onText, onError, onEnd }: { onText: (text: string) => void; onError: (message: string) => void; onEnd: () => void }) {
+export function startDictation(Ctor: RecognitionConstructor, prefix: string, { onText, onError, onEnd }: { onText: (text: string) => void; onError: (message: string, unavailable?: boolean) => void; onEnd: () => void }) {
   const recognition = new Ctor()
   // Indian English also writes Hinglish in Roman letters, which Cly reads as well as English.
   recognition.lang = 'en-IN'; recognition.continuous = true; recognition.interimResults = true
@@ -31,6 +31,8 @@ export function startDictation(Ctor: RecognitionConstructor, prefix: string, { o
   recognition.onresult = event => onText(lead + Array.from(event.results, result => result[0]?.transcript ?? '').join('').replace(/\s+/g, ' ').trim())
   recognition.onerror = event => {
     if (event.error === 'no-speech' || event.error === 'aborted') return
+    // The browser's speech service is unreachable or blocked (as in Brave): dictation cannot work here.
+    if (event.error === 'network' || event.error === 'language-not-supported') return onError('Dictation is not available in this browser. Type your question instead.', true)
     onError(event.error === 'not-allowed' || event.error === 'service-not-allowed' ? 'Allow microphone access to dictate your question.' : 'Dictation stopped. Tap the microphone to try again.')
   }
   recognition.onend = onEnd
@@ -57,7 +59,7 @@ export function useDictation(onText: (text: string) => void, onError: (message: 
     try {
       mine = recognition.current = startDictation(Ctor, prefix, {
         onText: text => { if (recognition.current === mine) handlers.current.onText(text) },
-        onError: message => { if (recognition.current === mine) handlers.current.onError(message) },
+        onError: (message, unavailable) => { if (recognition.current !== mine) return; if (unavailable) setSupported(false); handlers.current.onError(message) },
         onEnd: () => { if (recognition.current === mine) { recognition.current = null; setListening(false) } },
       })
       setListening(true)
