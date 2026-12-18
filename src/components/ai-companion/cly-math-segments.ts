@@ -136,7 +136,18 @@ export function protectMath(content: string) {
   let prefix = '\uE000CLYMATH'
   while (content.includes(prefix)) prefix += 'X'
   const replacements = new Map<string, MathSegment>()
-  const text = mathSegments(content).map(segment => {
+  const segments = mathSegments(content)
+  // A one-line display written inside brackets, "bonds (\[0.06B\])", is part of the sentence:
+  // keep it inline so the brackets are not split onto lines of their own.
+  segments.forEach((segment, at) => {
+    const before = segments[at - 1], after = segments[at + 1]
+    if (segment.kind !== 'math' || !segment.display || segment.raw.startsWith('\\begin') || segment.value.includes('\n')) return
+    if (!(before?.kind === 'text' && /\(\s*$/.test(before.raw)) && !(after?.kind === 'text' && /^\s*\)/.test(after.raw))) return
+    segments[at] = { ...segment, display: false, raw: `\\(${segment.value.trim()}\\)` }
+    if (before?.kind === 'text') before.raw = before.raw.replace(/\(\s+$/, '(')
+    if (after?.kind === 'text') after.raw = after.raw.replace(/^\s+\)/, ')')
+  })
+  const text = segments.map(segment => {
     if (segment.kind !== 'math') return segment.raw
     const key = `${prefix}${replacements.size}\uE001`
     replacements.set(key, segment)

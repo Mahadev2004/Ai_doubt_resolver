@@ -3,7 +3,7 @@ export type Provider = 'gemini' | 'mock'
 export type TeachingStyle = 'strict' | 'moderate' | 'soft'
 export type TeachingStylePreset = { id: TeachingStyle; label: string; voice: string; description: string }
 export const TEACHING_STYLE_PRESETS: readonly TeachingStylePreset[] = Object.freeze([
-  { id: 'strict', label: 'Strict', voice: 'Kore', description: 'Focused, direct coaching with clear checkpoints.' },
+  { id: 'strict', label: 'Strict', voice: 'Puck', description: 'Focused, direct coaching with clear checkpoints.' },
   { id: 'moderate', label: 'Moderate', voice: 'Charon', description: 'Balanced, concise explanations and natural follow-ups.' },
   { id: 'soft', label: 'Soft', voice: 'Achernar', description: 'Gentle, patient explanations with a calm delivery.' },
 ])

@@ -1,7 +1,7 @@
 // Teaching style and voice identity are separate preferences. A voice override
 // changes the sound, not permission boundaries or the teaching contract.
 export const TEACHING_STYLES = Object.freeze([
-  Object.freeze({ id: 'strict', label: 'Strict', voice: 'Kore', description: 'Focused, direct coaching with clear checkpoints.' }),
+  Object.freeze({ id: 'strict', label: 'Strict', voice: 'Puck', description: 'Focused, direct coaching with clear checkpoints.' }),
   Object.freeze({ id: 'moderate', label: 'Moderate', voice: 'Charon', description: 'Balanced, concise explanations and natural follow-ups.' }),
   Object.freeze({ id: 'soft', label: 'Soft', voice: 'Achernar', description: 'Gentle, patient explanations with a calm delivery.' }),
 ]);

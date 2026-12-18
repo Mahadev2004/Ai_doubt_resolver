@@ -774,3 +774,19 @@ test('malformed circular arrangement triggers validated seating diagram instead 
    assert.equal(f.client.sent.filter(e=>e.type==='guided_cue'&&e.visual?.type==='arrangement').length,1)
  }finally{await f.session.close()}
 })
+
+test('show_visual type "stored" puts the question\'s stored diagram on the board without its data',async()=>{
+ const triangle={type:'geometry',points:[{id:'A',x:0,y:0},{id:'B',x:4,y:0},{id:'C',x:0,y:3}],segments:[{from:'A',to:'B',label:'4 cm'},{from:'B',to:'C'},{from:'C',to:'A',label:'3 cm'}],caption:'Triangle ABC'}
+ const f=fixture({visualQuestion:{id:'q-stored',stem:'In a right triangle ABC, AB = 4 cm and AC = 3 cm. Find BC.',mode:'explain',cachedVisual:triangle}});await ready(f);
+ try{
+   f.upstream.receive({toolCall:{functionCalls:[{id:'stored-1',name:'show_visual',args:{type:'stored'}}]}});await tick();
+   const cue=f.client.sent.find(e=>e.type==='guided_cue'&&e.visual?.type==='geometry')
+   assert.equal(cue?.visual.caption,'Triangle ABC')
+   assert.equal(f.upstream.sent.at(-1).toolResponse.functionResponses[0].response.displayed,true)
+ }finally{await f.session.close()}
+ const g=fixture({visualQuestion:{id:'q-none',stem:'Find x.',mode:'explain'}});await ready(g);
+ try{
+   g.upstream.receive({toolCall:{functionCalls:[{id:'stored-2',name:'show_visual',args:{type:'stored'}}]}});await tick();
+   assert.ok(g.upstream.sent.at(-1).toolResponse.functionResponses[0].response.error)
+ }finally{await g.session.close()}
+})

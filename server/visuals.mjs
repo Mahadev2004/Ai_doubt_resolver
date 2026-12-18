@@ -405,7 +405,8 @@ export const SHOW_VISUAL_DECLARATION = Object.freeze({
   parameters: {
     type: 'OBJECT',
     properties: {
-      type: { type: 'STRING', enum: [...VISUAL_TYPES] },
+      // "stored": the question's stored diagram (server/visual-cache.mjs), shown without its data.
+      type: { type: 'STRING', enum: [...VISUAL_TYPES, 'stored'] },
       caption: STRING,
       target: { type: 'STRING', enum: ['question', 'passage', 'option'] },
       option: STRING, quote: STRING, note: STRING,

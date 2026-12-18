@@ -6,7 +6,7 @@ import { createStore } from '../server/store.mjs'
 import { loadConfig } from '../server/config.mjs'
 import { questionFingerprint, requestedDiagram, reviewedOf } from '../server/reviewed-visuals.mjs'
 import { buildTextRequest } from '../server/provider.mjs'
-import { diagramIn, rememberDiagram, withCachedVisual } from '../server/visual-cache.mjs'
+import { diagramIn, rememberDiagram, storedDiagramNote, withCachedVisual, withStoredDiagram } from '../server/visual-cache.mjs'
 import { usageDay } from '../server/cost.mjs'
 
 const triangle = { type: 'geometry', points: [{ id: 'A', x: 0, y: 0 }, { id: 'B', x: 4, y: 0 }, { id: 'C', x: 0, y: 3 }], segments: [{ from: 'A', to: 'B', label: '4 cm' }, { from: 'B', to: 'C' }, { from: 'C', to: 'A', label: '3 cm' }], caption: 'Triangle ABC' }
@@ -73,6 +73,17 @@ test('a stored diagram answers the next request without being written again', ()
   assert.doesNotMatch(buildTextRequest(shared, 'draw the diagram', [], { mode: 'hint' }).systemInstruction.parts[0].text, /DIAGRAM ALREADY SHOWN/)
   assert.equal(withCachedVisual(store, question, 'hint'), question)
   assert.equal(withCachedVisual({ getCachedVisual: () => null }, question), question)
+})
+
+test('a stored marker becomes the stored diagram, and is dropped without one', () => {
+  const shared = withCachedVisual({ getCachedVisual: () => triangle }, question)
+  const reply = 'Look:\n\n```cly-visual\n{"type":"stored"}\n```\n\nBC = 5.'
+  assert.equal(diagramIn(withStoredDiagram(reply, shared)).caption, 'Triangle ABC')
+  assert.equal(withStoredDiagram(reply, question).includes('cly-visual'), false)
+  assert.match(buildTextRequest(shared, 'why is BC 5?', []).systemInstruction.parts[0].text, /STORED DIAGRAM[\s\S]*"type":"stored"/)
+  assert.doesNotMatch(buildTextRequest(shared, 'why is BC 5?', [], { mode: 'hint' }).systemInstruction.parts[0].text, /STORED DIAGRAM/)
+  assert.match(storedDiagramNote(shared, { voice: true }), /show_visual with type "stored"/)
+  assert.equal(storedDiagramNote(question), null)
 })
 
 test('the first learner\'s diagram is reused for the next learner over HTTP', async t => {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowUp, AudioLines, ChartNoAxesColumnIncreasing, Check, RotateCcw, Square, ThumbsDown, ThumbsUp, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, AudioLines, ChartNoAxesColumnIncreasing, Check, Mic, MicOff, RotateCcw, Square, ThumbsDown, ThumbsUp, X } from 'lucide-react'
 import { api, ClyApiError, errorMessage, newTurnId, TEACHING_STYLE_PRESETS, type TeachingStyle, type TeachingStylePreset, type LearningFeedback, type LearningProfile, type ConversationResult, type DashboardResumeTarget, type Message, type Progress, type Provider } from '@/lib/cly-api'
 import { cn } from '@/lib/utils'
 import { ClyLauncher, VOICE_ORB_SIZE } from './ClyLauncher'
@@ -18,6 +18,7 @@ import { CLY_PANEL_WIDTHS, resolveClyPanelWidth, useClyPanel, useClyPanelRoom } 
 import { CLY_SELECTION_PROMPT, selectedQuestionMessage, type ClyCompanionHandle, type ClySelection } from './cly-companion-contract'
 import { useClyVoice } from './use-cly-voice'
 import { useQuestionActivity } from './use-question-activity'
+import { useDictation } from './use-dictation'
 
 export type { ClyCompanionHandle, ClySelection } from './cly-companion-contract'
 
@@ -127,6 +128,8 @@ export function ClyCompanion({
     } catch (error) { if (generation.current === currentGeneration) setError(errorMessage(error)) }
   }, [data?.conversation.id, conversationBase])
   const voice = useClyVoice({ conversationId: data?.conversation.id ?? null, conversationBase, onEnded: () => { void reload() }, onProgress: reportProgress })
+  // Speech typed into the message box by the browser; the learner reads it and presses Enter.
+  const dictation = useDictation(text => setDraft(text.slice(0, 2000)), setError)
   const endVoice = useRef(voice.end)
   endVoice.current = voice.end
   const voiceActive = voice.state !== 'idle'
@@ -219,6 +222,7 @@ export function ClyCompanion({
 
   async function send(message: string, intent: 'ask' | 'summary' = 'ask', mode?: 'explain' | 'hint') {
     if (!data || busy || voiceBusy || !message.trim()) return
+    dictation?.cancel()
     const attached = intent === 'ask' && !dashboard ? selection : null
     let content: string
     try { content = selectedQuestionMessage(message, attached) }
@@ -335,7 +339,7 @@ export function ClyCompanion({
       if (generation.current === token) reportProgress(result.progress)
     } catch (error) { if (generation.current === token) setError(errorMessage(error)) }
   }
-  function close() { voice.end(); setOpen(false) }
+  function close() { dictation?.cancel(); voice.end(); setOpen(false) }
   function keyboard(event: KeyboardEvent<HTMLTextAreaElement>) { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft) } }
   function closeOnEscape(event: KeyboardEvent<HTMLElement>) { if (event.key === 'Escape' && event.currentTarget.contains(event.target as Node)) close() }
   const equation = (item: Equation) => <div key={item.id} className="rounded-xl bg-paper-2 px-3 py-2"><ClyMarkdown content={`\\[${item.latex}\\]`} className="text-sm text-ink" />{item.caption ? <p className="mt-1 text-[12px] leading-5 text-ink-2">{item.caption}</p> : null}</div>
@@ -407,9 +411,10 @@ export function ClyCompanion({
         {showProgressControls && !dashboard ? <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-ink-muted">Your understanding:</span><button className={cn('cly-chip !py-1 !text-xs', status === 'understood' && '!border-indigo/40 !bg-indigo-tint')} aria-pressed={status === 'understood'} disabled={!data || busy || voiceActive} onClick={() => void mark('understood')}><Check size={13} />Understood</button><button className={cn('cly-chip !py-1 !text-xs', status === 'needs_review' && '!border-indigo/40 !bg-indigo-tint')} aria-pressed={status === 'needs_review'} disabled={!data || busy || voiceActive} onClick={() => void mark('needs_review')}>Needs review</button></div> : null}
         {selection && !dashboard ? <div className="flex items-start gap-2 rounded-xl border border-indigo/20 bg-indigo-tint px-3 py-2"><p className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-5 text-ink-2"><span className="font-medium text-ink">Asking about: </span>{selection.quote}</p><button type="button" onClick={() => setSelection(null)} aria-label="Remove the selected text" className="grid size-6 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo"><X aria-hidden="true" className="size-3.5" /></button></div> : null}
         <div className="flex items-end gap-2 rounded-2xl border border-line-2 bg-paper py-1.5 pl-3.5 pr-1.5 focus-within:border-indigo/50 focus-within:ring-2 focus-within:ring-indigo/15">
-          <textarea ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={keyboard} rows={1} maxLength={2000} disabled={!data || busy || voiceBusy} placeholder={dashboard ? "Ask Cly about your progress" : "Ask Cly about this question"} aria-label="Message for Cly" style={{ overflowY: draft ? 'auto' : 'hidden' }} className="max-h-40 min-h-[36px] min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-0 py-1.5 text-sm leading-6 text-ink shadow-none outline-none ring-0 placeholder:text-ink-muted focus:outline-none focus:ring-0 focus-visible:ring-0 disabled:cursor-not-allowed" />
+          <textarea ref={inputRef} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={keyboard} rows={1} maxLength={2000} disabled={!data || busy || voiceBusy} placeholder={dictation?.listening ? 'Listening… speak your question' : dashboard ? "Ask Cly about your progress" : "Ask Cly about this question"} aria-label="Message for Cly" style={{ overflowY: draft ? 'auto' : 'hidden' }} className="max-h-40 min-h-[36px] min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-0 py-1.5 text-sm leading-6 text-ink shadow-none outline-none ring-0 placeholder:text-ink-muted focus:outline-none focus:ring-0 focus-visible:ring-0 disabled:cursor-not-allowed" />
+          {dictation && !voiceActive ? <button type="button" onClick={() => { if (dictation.listening) dictation.stop(); else { setError(null); dictation.start(draft); inputRef.current?.focus() } }} disabled={!data || busy || voiceBusy} aria-label={dictation.listening ? 'Stop dictation' : 'Dictate your question'} aria-pressed={dictation.listening} title={dictation.listening ? 'Stop dictation' : 'Dictate: speak and Cly types it for you'} className={cn('grid size-9 shrink-0 place-items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo disabled:cursor-not-allowed disabled:opacity-40', dictation.listening ? 'bg-rose text-rose-ink animate-pulse motion-reduce:animate-none' : 'text-ink-2 hover:bg-paper-2 hover:text-ink')}>{dictation.listening ? <MicOff aria-hidden="true" className="size-4" /> : <Mic aria-hidden="true" className="size-4" />}</button> : null}
           {showSendButton ? <button type="button" onClick={() => void send(draft)} disabled={!data || busy || voiceBusy || !draft.trim()} aria-label="Send message" className="cly-icon-button"><ArrowUp size={18} /></button> : null}
-          <button type="button" onClick={() => { if (voiceActive) voice.end(); else { setError(null); panel.markAsked(); dashboardInteracted.current = true; stickToBottom.current = true; voice.start(teachingOverrides.voice, 'auto', teachingOverrides.teachingStyle, { ...teachingFallbacks, ...questionActivity() }) } }} disabled={voiceActive ? voice.state === 'ending' : !data || busy || !voiceAvailable || provider === 'mock'} title={provider === 'mock' ? 'Live voice is available in Gemini mode. The mock demo does not synthesize speech.' : !voiceAvailable ? 'Cly voice is not switched on here.' : undefined} aria-label={voiceActive ? 'End voice' : 'Talk to Cly'} aria-pressed={voiceActive} className="grid size-9 shrink-0 place-items-center rounded-full bg-indigo text-paper transition-colors hover:bg-indigo-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40">{voiceActive ? <Square aria-hidden="true" className="size-3.5 fill-current" /> : <AudioLines aria-hidden="true" className="size-4" />}</button>
+          <button type="button" onClick={() => { if (voiceActive) voice.end(); else { dictation?.cancel(); setError(null); panel.markAsked(); dashboardInteracted.current = true; stickToBottom.current = true; voice.start(teachingOverrides.voice, 'auto', teachingOverrides.teachingStyle, { ...teachingFallbacks, ...questionActivity() }) } }} disabled={voiceActive ? voice.state === 'ending' : !data || busy || !voiceAvailable || provider === 'mock'} title={provider === 'mock' ? 'Live voice is available in Gemini mode. The mock demo does not synthesize speech.' : !voiceAvailable ? 'Cly voice is not switched on here.' : undefined} aria-label={voiceActive ? 'End voice' : 'Talk to Cly'} aria-pressed={voiceActive} className="grid size-9 shrink-0 place-items-center rounded-full bg-indigo text-paper transition-colors hover:bg-indigo-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40">{voiceActive ? <Square aria-hidden="true" className="size-3.5 fill-current" /> : <AudioLines aria-hidden="true" className="size-4" />}</button>
         </div>
         {voiceActive ? <p role="status" aria-live="polite" className="flex items-center justify-center gap-2 text-center text-xs text-ink-muted">{voice.state === 'ending' ? 'Microphone closed. Saving the conversation…' : voice.state === 'starting' ? 'Connecting voice…' : voice.guided.paused ? 'Cly is paused.' : voice.state === 'speaking' ? 'Cly is speaking. Speak to interrupt.' : voice.state === 'thinking' ? 'Cly is thinking…' : 'Listening. Ask your question.'}</p> : null}
         {voiceActive && (voice.state==='speaking'||voice.state==='thinking') ? <button type="button" onClick={voice.stopReply} className="cly-chip mx-auto !py-1 !text-xs" aria-label="Stop current explanation, keep voice connected">Stop reply</button> : null}

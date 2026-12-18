@@ -9,6 +9,7 @@ import { normalizeMathTranscript } from '../src/lib/math-transcript.mjs';
 import { SHOW_VISUAL_DECLARATION, SHOW_VISUAL_KEYS, lastGeometryIn, logVisual, visualFence, visualTracker } from './visuals.mjs';
 import { BOARD_INSTRUCTION, BOARD_INSTRUCTION_NAMED, POINT_AT_DECLARATION, POINT_AT_KEYS, POINT_LIMITS } from './board.mjs';
 import { createBoardSession } from './board-session.mjs';
+import { storedDiagram } from './visual-cache.mjs';
 import { isStopCommand, isUncertainForeignCaption } from './voice-controls.mjs';
 import { VOICE_COST_DEFAULTS } from './cost.mjs';
 export { VOICE_COST_DEFAULTS };
@@ -585,6 +586,7 @@ export function attachLiveSession(client, options) {
           if (discardAssistant) throw new Error('interrupted');
           // Typed fields since 1.9.2; a single JSON string ("visual") is still accepted.
           spec = typeof args.visual === 'string' ? JSON.parse(args.visual) : args;
+          if (spec?.type === 'stored') { spec = storedDiagram(visualQuestion); if (!spec) throw new Error('no_stored_diagram'); }
           // A step list during a reviewed figure's explanation keeps that figure on the board.
           const kept = board.keepForSteps(spec, call.id);
           if (kept) {
