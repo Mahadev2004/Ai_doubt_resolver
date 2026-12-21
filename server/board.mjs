@@ -109,7 +109,7 @@ function captionMatchers(current){
   segments:current.segments.map(s=>{
    const a=literal(s.from),b=literal(s.to),pair='(?:'+a+'\\s*[-–]?\\s*'+b+'|'+b+'\\s*[-–]?\\s*'+a+')'
    // Exact uppercase identifiers also occur without the word "segment"; do not match unit cm.
-   return {from:s.from,to:s.to,keyword:new RegExp('(?:\\b(?:line|side|segment|diagonal|chord|radius|base|distance)\\s+|(?:रेखा|भुजा|विकर्ण)\\s*)'+pair+'(?![\\p{L}\\p{N}])','giu'),bare:new RegExp('(?<![\\p{L}\\p{N}])'+pair+'(?![\\p{L}\\p{N}])','gu'),label:nameMatcher(s.label)}
+   return {from:s.from,to:s.to,keyword:new RegExp('(?:\\b(?:line|side|segment|diagonal|chord|radius|base|distance)\\s+|(?:रेखा|भुजा|विकर्ण)\\s*)'+pair+'(?![\\p{L}\\p{N}])','giu'),bare:new RegExp('(?<![\\p{L}\\p{N}])'+pair+'(?![\\p{L}\\p{N}])','gu'),label:nameMatcher(s.label),value:/=/.test(s.label??'')?nameMatcher(String(s.label).split('=').at(-1)):null}
   }),
   angles:(current.angles??[]).map(a=>({vertex:a.vertex,re:new RegExp('(?:angle\\s+|कोण\\s*|∠)(?:'+[a.a+a.vertex+a.b,a.b+a.vertex+a.a].map(literal).join('|')+')(?![\\p{L}\\p{N}])','giu'),label:nameMatcher(a.label)})),
  }
@@ -117,29 +117,53 @@ function captionMatchers(current){
  CAPTION_MATCHERS.set(current,built)
  return built
 }
+// Voice captions spell numbers and units out ("the eighty-centimetre base") while board labels
+// use digits ("80 cm"), so a caption is matched in digit form too.
+const SMALL={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90}
+const NUMBER_WORDS=new RegExp('\\b(?:'+Object.keys(SMALL).join('|')+'|hundred|thousand)(?:(?:[\\s-]+(?:and[\\s-]+)?)(?:'+Object.keys(SMALL).join('|')+'|hundred|thousand))*\\b','giu')
+const UNITS=[[/\s*-?\s*(?:square\s+)?centimet(?:re|er)s?\b/giu,' cm'],[/\s*-?\s*millimet(?:re|er)s?\b/giu,' mm'],[/\s*-?\s*kilomet(?:re|er)s?\b/giu,' km'],[/\s*-?\s*met(?:re|er)s?\b/giu,' m'],[/\s*-?\s*degrees?\b/giu,'°'],[/\s*-?\s*per\s*cent\b|\s*-?\s*percent\b/giu,'%']]
+function wordsToNumber(words){
+ let total=0,current=0
+ for(const word of words.toLowerCase().split(/[\s-]+/)){
+  if(word==='and')continue
+  if(word==='hundred')current=(current||1)*100
+  else if(word==='thousand'){total+=(current||1)*1000;current=0}
+  else current+=SMALL[word]
+ }
+ return total+current
+}
+export function spokenDigits(text){
+ let out=String(text).replace(NUMBER_WORDS,words=>String(wordsToNumber(words)))
+ for(const [re,unit] of UNITS)out=out.replace(new RegExp('(\\d)'+re.source,re.flags),'$1'+unit)
+ return out
+}
+
 /** Caption-only fallback. Match existing parts, never invent diagram content.
  * Caption arrival lacks word timestamps, so alignment is approximate.
  */
-export function inferCaptionFocus(current,delta,prior=''){
+export function inferCaptionFocus(current,delta,prior='',out=null){
  if(!plain(current)||!POINTABLE.includes(current.type)||typeof delta!=='string'||!delta.trim())return null
- const before=String(prior).slice(-120),source=before+delta,lower=source.toLowerCase(),labels=[]
+ const raw=String(prior).slice(-120),source=spokenDigits(raw+delta),lower=source.toLowerCase(),labels=[]
+ // Words cut by a delta ("eighty-centime" | "tre") change once whole: the unchanged start is what was handled.
+ const prev=spokenDigits(raw);let handled=0;while(handled<prev.length&&prev[handled]===source[handled])handled++
  // Only a match that ends in the new delta counts; earlier words were handled already.
- const seen=re=>{for(const m of source.matchAll(re))if((m.index??0)+m[0].length>before.length)return true;return false}
+ // out.after: caption characters spoken after the first matched word, to time its highlight.
+ const seen=re=>{for(const m of source.matchAll(re)){const end=(m.index??0)+m[0].length;if(end>handled){if(out)out.after=Math.min(out.after??Infinity,Math.round((source.length-end)*(raw+delta).length/source.length));return true}}return false}
  const named=matcher=>Boolean(matcher)&&present(lower,matcher.name)&&seen(matcher.re)
  const m=captionMatchers(current)
  if(current.type==='arrangement'){
-  for(const hit of source.matchAll(SEAT_PATTERN)){if((hit.index??0)+hit[0].length<=before.length)continue;const i=seatNumber(hit[1]);if(i>=1&&i<=current.items.length)labels.push('chair '+i)}
+  for(const hit of source.matchAll(SEAT_PATTERN)){if((hit.index??0)+hit[0].length<=handled)continue;const i=seatNumber(hit[1]);if(i>=1&&i<=current.items.length)labels.push('chair '+i)}
   for(const person of m.people)if(named(person))labels.push(person.name)
  }else if(current.type==='geometry'){
   const points=[],segments=[],angles=[]
   for(const p of m.points)if(present(lower,p.id)&&seen(p.re))points.push(p.id)
   for(const s of m.segments){
    const both=present(lower,s.from)&&present(lower,s.to)
-   if((both&&(seen(s.keyword)||(source.includes(s.from)&&source.includes(s.to)&&seen(s.bare))))||named(s.label))segments.push({from:s.from,to:s.to})
+   if((both&&(seen(s.keyword)||(source.includes(s.from)&&source.includes(s.to)&&seen(s.bare))))||named(s.label)||named(s.value))segments.push({from:s.from,to:s.to})
   }
   // Named polygons/triangles in captions: focus only edges present in the board.
   for(const hit of source.matchAll(SHAPE_PATTERN)){
-   if((hit.index??0)+hit[0].length<=before.length)continue
+   if((hit.index??0)+hit[0].length<=handled)continue
    const ids=[...hit[1]];if(!ids.every(id=>current.points.some(p=>p.id===id)))continue
    for(const id of ids)if(!points.includes(id))points.push(id)
    for(const s of current.segments)if(ids.includes(s.from)&&ids.includes(s.to))segments.push({from:s.from,to:s.to})
@@ -150,7 +174,7 @@ export function inferCaptionFocus(current,delta,prior=''){
  }else{
   if(current.type==='steps'){
    const steps=[]
-   for(const hit of source.matchAll(STEP_PATTERN)){if((hit.index??0)+hit[0].length<=before.length)continue;const i=seatNumber(hit[1]);if(i>=1&&i<=current.steps.length&&!steps.includes(i-1))steps.push(i-1)}
+   for(const hit of source.matchAll(STEP_PATTERN)){if((hit.index??0)+hit[0].length<=handled)continue;const i=seatNumber(hit[1]);if(i>=1&&i<=current.steps.length&&!steps.includes(i-1))steps.push(i-1)}
    if(steps.length)return {steps:steps.slice(0,6)}
   }
   for(const name of m.names)if(named(name))labels.push(name.name)
@@ -299,7 +323,7 @@ One part per sentence, in speaking order, without pausing or announcing it; spea
  * Cly names aloud lights up from the caption (inferCaptionFocus), so point_at is kept for parts
  * that are not said by name.
  */
-export const BOARD_INSTRUCTION_NAMED = `THE BOARD: the last visual you show stays pinned above the conversation while you speak. Explain it part by part, one part per sentence, in speaking order, and say each part's name aloud as it appears on the board: side AB, angle PQR, point M, the 8 cm side, chair 5, Bashir, a set, bar or column name, step 2; a one-letter name always with its kind: set A, bar B, column C. A part you name lights up automatically as you say it; do not call point_at for it.
+export const BOARD_INSTRUCTION_NAMED = `THE BOARD: the last visual you show stays pinned above the conversation while you speak. Explain it part by part, one part per sentence, in speaking order, and say each part's name aloud as it appears on the board: side AB, angle PQR, point M, the 8 cm side, chair 5, Bashir, a set, bar or column name, step 2; a one-letter name always with its kind: set A, bar B, column C. For a figure, say a side's or point's letters the first time you speak of it, even beside its length: "side BC, the 80 cm base", "the altitude AD". A part you name lights up automatically as you say it; do not call point_at for it.
 Call point_at, just before that sentence, only for a part you will not say by its board name:
 - figure: a line not drawn yet (an altitude, a diagonal: segments from, to; it appears dashed), or several sides at once.
 - table cells (zero-based row and col), a Venn region or number-line mark you describe by its value, a ratio part or equation term.

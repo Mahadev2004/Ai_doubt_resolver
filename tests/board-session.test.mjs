@@ -78,3 +78,17 @@ test('point_at reads labels loosely only when nothing matches exactly', async ()
   const bars = { type: 'bar_chart', bars: [{ label: 'Sales 2023', value: 3 }, { label: 'Sales 2024', value: 4 }] }
   assert.deepEqual(normalizePointAt({ labels: ['2024'] }, bars).bars, [1])
 })
+
+test('a caption cue carries where its words were said, for the panel to time the highlight', () => {
+  const { board, sent } = session({ question: { id: 'q', stem: 'Triangle' }, history: [visualFence(geometry)] })
+  const said = 'Look at side AB, the base, and then everything else.'
+  // spoken: caption characters of this reply so far, this delta included.
+  board.caption(said, 100)
+  const cue = sent.find(e => e.type === 'guided_cue')
+  // "AB" ends 15 characters into the delta, so it was said at 100 - (52 - 15) = 63.
+  assert.equal(cue.spoken, 100 - (said.length - said.indexOf('AB') - 2))
+  board.endTurn()
+  // Without a position (older callers) the cue has none.
+  board.caption('Look at side BC now.')
+  assert.equal('spoken' in sent.filter(e => e.type === 'guided_cue').at(-1), false)
+})

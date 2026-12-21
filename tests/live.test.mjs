@@ -790,3 +790,26 @@ test('show_visual type "stored" puts the question\'s stored diagram on the board
    assert.ok(g.upstream.sent.at(-1).toolResponse.functionResponses[0].response.error)
  }finally{await g.session.close()}
 })
+
+test('real-time microphone audio is accepted while the server clock stands still (Cloudflare)', async () => {
+  // Workers move Date.now() only on I/O: with Cly quiet it stood still and voice ended as "too fast".
+  const realNow = Date.now; const frozen = realNow(); Date.now = () => frozen
+  try {
+    const f = fixture(); await ready(f);
+    const chunk = Buffer.alloc(3200, 1).toString('base64') // 100 ms of 16 kHz audio
+    for (let i = 0; i < 40; i += 1) { f.client.receive({ type: 'audio', data: chunk, sampleRate: 16000 }); await delay(100) }
+    await tick()
+    assert.equal(f.client.sent.some((e) => e.code === 'LIVE_INPUT_TOO_FAST'), false)
+    assert.ok(f.upstream.sent.filter((e) => e.realtimeInput?.audio).length >= 38)
+    await f.session.close()
+  } finally { Date.now = realNow }
+});
+
+test('the spoken count sent with captions leaves out the diagram text saved beside them', async () => {
+  const f = fixture({ visuals: true }); await ready(f);
+  f.upstream.receive({ serverContent: { outputTranscription: { text: 'Look at the triangle. ' } } });
+  await tick();
+  const t = f.client.sent.filter((e) => e.type === 'transcript' && e.role === 'ASSISTANT' && e.final === false).at(-1);
+  assert.equal(t.spoken, 'Look at the triangle. '.length);
+  await f.session.close();
+});

@@ -49,3 +49,17 @@ test('a one-letter set, bar or column lights up when said with its kind, never a
  const bars={type:'bar_chart',bars:[{label:'P',value:3},{label:'Q',value:5}]}
  assert.deepEqual(inferCaptionFocus(bars,'Now bar Q is the tallest.'),{bars:[1]})
 })
+
+test('spoken numbers and units light the side whose label says them in digits', async () => {
+ const { spokenDigits } = await import('../server/board.mjs')
+ assert.equal(spokenDigits('the eighty-centimetre base'), 'the 80 cm base')
+ assert.equal(spokenDigits('one hundred and twenty-six centimetres, sixty degrees'), '126 cm, 60°')
+ // The board a voice session drew on the testing site (20 Dec 2026) and what Cly said over it.
+ const g={type:'geometry',points:[{id:'A',x:50,y:15},{id:'B',x:10,y:85},{id:'C',x:90,y:85},{id:'D',x:50,y:85}],segments:[{from:'A',to:'B',label:'50 cm'},{from:'A',to:'C',label:'50 cm'},{from:'B',to:'C',label:'80 cm'},{from:'A',to:'D',label:'h₁ = 30 cm',dashed:true}],circles:[]}
+ const said='The altitude to the eighty-centimetre base splits it into forty-centimetre halves. Pythagoras then gives a height of thirty centimetres.'
+ const lit=[];let prior=''
+ // Caption deltas cut words anywhere ("eighty-centime" | "tre base").
+ for(const piece of said.match(/.{1,22}/g)){const f=inferCaptionFocus(g,piece,prior);if(f)lit.push(f);prior+=piece}
+ assert.deepEqual(lit,[normalizePointAt({segments:[{from:'B',to:'C'}]},g),normalizePointAt({segments:[{from:'A',to:'D'}]},g)])
+ assert.equal(inferCaptionFocus(g,'The area is half of eighty times thirty.'),null)
+})

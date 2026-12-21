@@ -13,6 +13,10 @@ test('explaining the question does not start solving, and a full solution comes 
     assert.match(prompt, /do not start solving it unless they ask for the solution/)
     assert.match(prompt, /give every step in one reply, in order, through to the final answer/)
     assert.match(prompt, /at least the next three or four steps/)
+    // "get me the explanation with diagram" gave one step on the testing site (20 Dec 2026).
+    assert.match(prompt, /asks for an explanation of the solution or of how to solve it \(explain, explanation, explain with diagram/)
+    assert.match(prompt, /explain at least three or four steps in this reply/)
+    if (voice) assert.match(prompt, /asked for an explanation of the solution, speak at least three or four steps/)
     assert.match(prompt, /never give a single step, and never stop to ask whether to continue/)
     assert.match(prompt, /overrides any one-step pacing in the teaching style/)
     // Time and work and the like get a demonstration diagram unasked.

@@ -110,6 +110,7 @@ export class ClyVoiceSession {
           if (raw.length > 1_000_000) throw new Error('Oversized voice event')
           message = JSON.parse(raw) as VoiceEvent
           if (!message || typeof message.type !== 'string') return
+          if (message.type === 'transcript' && message.role === 'ASSISTANT' && message.final !== true && typeof message.spoken === 'number' && !this.replyHeld) this.guided.spoken(message.spoken)
         } catch { if (current()) this.fail('Cly received unreadable voice data. Please reconnect.'); return }
         if (!current()) return
         if (message.type === 'ready') {
@@ -149,6 +150,9 @@ export class ClyVoiceSession {
           if (!live.sources.size&&!this.replyHeld) this.callbacks.onState('thinking')
         } else if (message.type === 'math_cancelled' && Array.isArray(message.ids)) {
           this.guided.cancel(message.ids.filter((id):id is string=>typeof id==='string'),live.output?.currentTime??0)
+        } else if (message.type === 'generation_complete') {
+          if (!this.replyHeld) this.guided.generated(typeof message.spoken === 'number' ? message.spoken : 0)
+          return
         } else if (message.type === 'turn_complete') {
           this.providerFinished=true
           this.guided.complete(live.nextPlayAt)
