@@ -77,8 +77,11 @@ export function createBoardSession({ question = null, history = [], send, blocke
     parts() { return pointableParts(visual) },
 
     /** Cly's speech so far this turn: switches reviewed states and lights the parts it names. */
-    caption(delta) {
+    /** delta: new caption text; spoken: characters of this turn's caption so far, delta included. */
+    caption(delta, spoken) {
       if (!visual || typeof delta !== 'string' || !delta) return
+      // Where the words were said, so the panel lights a part when its audio plays.
+      const at = after => Number.isSafeInteger(spoken) ? { spoken: Math.max(0, spoken - (Number.isFinite(after) ? after : 0)) } : {}
       if (states && visual.type === stateType && !blocked()) {
         stateTail = (stateTail + delta).slice(-BOARD_LIMITS.stateTail)
         const turn = stateMention(stateTail)
@@ -86,20 +89,21 @@ export function createBoardSession({ question = null, history = [], send, blocke
           const state = reviewedState(question, turn)
           if (state) {
             put(state); lastState = turn
-            send({ type: 'guided_cue', id: `state-${turn}-${Date.now()}`, visual: state, captionAligned: true })
+            send({ type: 'guided_cue', id: `state-${turn}-${Date.now()}`, visual: state, captionAligned: true, ...at(0) })
             logVisual('voice', 'state_update', { type: state.type })
           }
         }
       }
       if (hint() || blocked() || captionCues >= BOARD_LIMITS.captionCues) return
-      const focus = inferCaptionFocus(visual, delta, captionTail)
+      const where = {}
+      const focus = inferCaptionFocus(visual, delta, captionTail, where)
       captionTail = (captionTail + delta).slice(-BOARD_LIMITS.captionTail)
       if (!focus) return
       const cue = boardCue(visual, focus)
       const key = targetsKey(cue)
       if (!cue.focusTargets?.length || key === lastFocusKey) return
       lastFocusKey = key
-      send({ type: 'guided_cue', id: `caption-focus-${++captionCues}-${Date.now()}`, visual: cue, captionAligned: true })
+      send({ type: 'guided_cue', id: `caption-focus-${++captionCues}-${Date.now()}`, visual: cue, captionAligned: true, ...at(where.after) })
       logVisual('voice', 'caption_focus', { type: visual.type })
     },
 

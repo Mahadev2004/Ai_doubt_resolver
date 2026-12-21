@@ -164,6 +164,14 @@ function singleDollarClose(text, at) {
   return -1;
 }
 
+// JSON turns an unescaped \t, \f, \b or \r in the model's answer into a control character, so
+// "\text", "\times", "\frac", "\beta" and "\rightarrow" arrive as a tab, form feed, backspace or
+// carriage return before letters ("( ext{h}_1", " imes"). Before a letter that is never wanted.
+const LATEX_CONTROLS = { '\t': 't', '\f': 'f', '\b': 'b', '\r': 'r' };
+export function restoreLatexControls(text) {
+  return /[\t\f\b\r][A-Za-z]/.test(text) ? text.replace(/[\t\f\b\r](?=[A-Za-z])/g, char => '\\' + LATEX_CONTROLS[char]) : text;
+}
+
 /**
  * Turn leftover escaped line breaks (the two characters backslash and n, sometimes preceded by
  * backslash-r) back into real line breaks. A model writing LaTeX inside an escaped string can
@@ -172,6 +180,7 @@ function singleDollarClose(text, at) {
  * Inside a math span a break becomes a space, which keeps the expression intact.
  */
 export function repairEscapedBreaks(text) {
+  if (typeof text === 'string') text = restoreLatexControls(text);
   if (typeof text !== 'string' || !/\\[nr]/.test(text)) return typeof text === 'string' ? text : '';
   let out = '';
   let at = 0;

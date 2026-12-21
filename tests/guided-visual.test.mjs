@@ -40,9 +40,11 @@ test('caption focus can still advance during a full response and follow an expli
  t.enqueue({id:'base',visual:{type:'geometry'}},0,0);t.audio({duration:3},0)
  t.enqueue({id:'explicit',visual:{type:'geometry',focusTargets:['line:C:M']}},0,3);t.audio({duration:4},3)
  t.enqueue({id:'caption',visual:{type:'geometry',focusTargets:['line:C:N']},captionAligned:true},1,7)
- t.tick(6.19);assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'explicit')
- t.tick(6.2);assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'caption')
- t.complete(7);t.tick(7)
+ // Captions run ahead of their audio, so the highlight waits CAPTION_LEAD_SECONDS past the queued audio.
+ t.audio({duration:2},7)
+ t.tick(7.59);assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'explicit')
+ t.tick(7.6);assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'caption')
+ t.complete(9);t.tick(9)
  t.enqueue({id:'equation',equation:{latex:'x=4'}},7,7)
  assert.equal(t.steps[0].visual.type,'geometry')
 })
@@ -70,4 +72,62 @@ test('equations stay pinned on the board after later steps and across a follow-u
  t.complete(4);t.tick(4)
  t.enqueue({id:'new',visual:{type:'venn'}},4,4);t.tick(4.1)
  assert.deepEqual(pinnedEquations(t.steps,t.active),[])
+})
+
+test('a caption highlight past the last audio of a reply still shows while that audio plays',()=>{
+ const events=[];const t=new GuidedTimeline(e=>events.push(e))
+ t.enqueue({id:'base',visual:{type:'geometry'}},0,0);t.audio({duration:5},0)
+ t.enqueue({id:'last',visual:{type:'geometry',focusTargets:['line:A:B']},captionAligned:true},1,5)
+ assert.equal(t.steps[1].start,5.6)
+ t.complete(5);assert.equal(t.steps[1].start,4.7)
+ t.tick(4.7);assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'last')
+})
+
+test('a caption highlight is placed where its words are in the reply audio, not when its caption arrived',()=>{
+ const events=[];const t=new GuidedTimeline(e=>events.push(e))
+ const lit=()=>events.filter(e=>e.type==='guided_active').at(-1).id
+ t.enqueue({id:'base',visual:{type:'geometry'}},0,0)
+ // Gemini sends a 10 s reply in about a second, caption ahead of audio.
+ for(let i=0;i<4;i++)t.audio({duration:1},i)
+ t.spoken(120)
+ t.enqueue({id:'bc',visual:{type:'geometry',focusTargets:['line:B:C']},captionAligned:true,spoken:100},0.2,4)
+ // Until the reply is complete the earlier speech rate (15.5 chars/s) places it: 100/15.5 = 6.45 s.
+ t.tick(1);assert.ok(Math.abs(t.steps[1].start-100/15.5)<1e-9)
+ for(let i=4;i<10;i++)t.audio({duration:1},i)
+ t.spoken(200);t.complete(10)
+ // The finished reply says 200 characters in 10 s: its words at 100 are spoken at 5 s.
+ assert.equal(t.steps[1].start,5)
+ t.tick(4.99);assert.equal(lit(),'base')
+ t.tick(5);assert.equal(lit(),'bc')
+ // The next reply measures its own audio and caption, and learns 20 chars/s from this one.
+ t.tick(10)
+ t.audio({duration:2},10)
+ t.enqueue({id:'ad',visual:{type:'geometry',focusTargets:['line:A:D']},captionAligned:true,spoken:20},10,12)
+ t.tick(10.2);assert.equal(t.steps.at(-1).start,11)
+})
+
+test('a late turn_complete does not push caption highlights to the end of the reply',()=>{
+ // Testing site, 21 Dec 2026: 45 s of audio arrived within 7 s, turn_complete only as it finished.
+ const events=[];const t=new GuidedTimeline(e=>events.push(e))
+ t.enqueue({id:'base',visual:{type:'geometry'}},0,0)
+ for(let i=0;i<40;i++)t.audio({duration:1},i)
+ t.spoken(820)
+ t.enqueue({id:'pq',visual:{type:'geometry',focusTargets:['line:P:Q']},captionAligned:true,spoken:400},1,40)
+ t.tick(2)
+ // 820 chars over 40 s (+1 s caption lead) = 20 chars/s: 400 chars are said at 20 s, not at 40 s.
+ assert.ok(Math.abs(t.steps[1].start-400/(820/41))<1e-9)
+ t.tick(20.5);assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'pq')
+})
+
+test('generation_complete gives the reply its own speech rate before its audio has played',()=>{
+ const events=[];const t=new GuidedTimeline(e=>events.push(e))
+ t.enqueue({id:'base',visual:{type:'geometry'}},0,0)
+ for(let i=0;i<60;i++)t.audio({duration:1},i)
+ t.spoken(900)
+ t.enqueue({id:'ab',visual:{type:'geometry',focusTargets:['line:A:B']},captionAligned:true,spoken:600},1,60)
+ t.generated(900)
+ // 900 characters over 60 s: 600 are said at 40 s (with the caption-lead estimate it was 40.67 s).
+ t.tick(2);assert.equal(t.steps[1].start,40)
+ // Nothing to learn from a reply that is already closed.
+ t.complete(60);t.tick(60);t.generated(5);assert.equal(t.steps.length,2)
 })

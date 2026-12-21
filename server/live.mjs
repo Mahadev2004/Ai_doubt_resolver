@@ -29,6 +29,8 @@ export const INPUT_LIMITS = Object.freeze({
   hardPacketsPerSecond: 1_000,
 })
 
+const CLOCK_TICK_MS = 250;
+
 export const LIVE_ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const OPEN = 1;
 const CONNECTING = 0;
@@ -319,13 +321,23 @@ export function attachLiveSession(client, options) {
     logGeminiFailure('cly_live_provider_failure', { ...liveFailureFacts(error), phase: ready ? 'session' : 'setup' }, model);
   }
   let pendingInputs = 0;
+  // Cloudflare Workers move Date.now() only when I/O happens. While Cly is quiet and nothing comes
+  // back from Gemini it stands still, so real-time microphone audio looked like a flood and voice
+  // ended ("Microphone audio arrived too quickly", 20 Dec 2026). A timer keeps this clock moving.
+  const clockBase = Date.now();
+  let clockTicks = 0;
+  const clockTimer = setInterval(() => { clockTicks += 1; }, CLOCK_TICK_MS);
+  clockTimer.unref?.();
+  const clockNow = () => Math.max(Date.now(), clockBase + clockTicks * CLOCK_TICK_MS);
   let inputPackets = 0;
-  let inputWindowAt = Date.now();
+  let inputWindowAt = clockNow();
   let userText = '';
   let typedText = '';
   // Keep provider deltas verbatim until the full turn can be normalized. A
   // display call can arrive across several captions, including inside a TeX command.
   let assistantRawText = '';
+  // Characters Cly has said this turn: the caption only, never the diagram text saved beside it.
+  let spokenChars = 0;
   let assistantMath = [];
   // A focus step or point_at can point at a visual from this session or from the saved conversation.
   const historyTexts = Array.isArray(history) ? history.map(item => item?.text) : [];
@@ -358,12 +370,12 @@ export function attachLiveSession(client, options) {
   // Unset means the 90 s default; null or 0 turns it off (CLY_VOICE_IDLE_SECONDS=0).
   const idleMs = options.idleMs === undefined ? 90_000 : Number.isFinite(options.idleMs) && options.idleMs > 0 ? Math.min(3_600_000, options.idleMs) : 0;
   const idleWarnMs = Math.min(15_000, Math.max(1, Math.round(idleMs / 6)));
-  let idleTimer, lastActivityAt = Date.now(), idleWarned = false;
-  function markActive() { lastActivityAt = Date.now(); idleWarned = false; }
+  let idleTimer, lastActivityAt = clockNow(), idleWarned = false;
+  function markActive() { lastActivityAt = clockNow(); idleWarned = false; }
   function scheduleIdle(ms) { if (!idleMs || closing) return; clearTimeout(idleTimer); idleTimer = timer(checkIdle, ms); }
   function checkIdle() {
     if (closing) return;
-    const quiet = Date.now() - lastActivityAt;
+    const quiet = clockNow() - lastActivityAt;
     if (quiet >= idleMs) { void finish('idle'); return; }
     if (!idleWarned && quiet >= idleMs - idleWarnMs) {
       idleWarned = true;
@@ -401,7 +413,7 @@ export function attachLiveSession(client, options) {
   const toolResults = new Map();
   const cancelledTools = new Set();
   let inputBudget = INPUT_LIMITS.audioBudget;
-  let budgetAt = Date.now();
+  let budgetAt = clockNow();
   let droppedAudio = 0, droppedFrames = 0, floodSeconds = 0;
   function noteDropped(kind) {
     // One log line per burst, not per frame: shows bursts in telemetry without flooding it.
@@ -470,7 +482,7 @@ export function attachLiveSession(client, options) {
 
   async function flushTranscripts(interrupted = false) {
     const user = userText; const assistant = assistantRawText; const math = assistantMath; const cancelledMath = cancelledAssistantMath;
-    userText = ''; typedText = ''; assistantRawText = ''; assistantMath = []; cancelledAssistantMath = []; visuals.reset(); board.endTurn();
+    userText = ''; typedText = ''; assistantRawText = ''; spokenChars = 0; assistantMath = []; cancelledAssistantMath = []; visuals.reset(); board.endTurn();
     // Save the learner before the answer even when captions arrived out of order.
     if (user) await persist('USER', user, false);
     if (assistant || math.length) await persist('ASSISTANT', assistant, interrupted, math, cancelledMath);
@@ -487,7 +499,7 @@ export function attachLiveSession(client, options) {
     closing = true;
     ready = false;
     try{console.info(JSON.stringify({event:'cly_voice_end',model,reason,errorCode:error?.code,elapsedMs:Date.now()-startedAt,readyMs:readyAt===null?0:Date.now()-readyAt,usageReports}))}catch{}
-    clearTimeout(setupTimer); clearTimeout(sessionTimer); clearTimeout(idleTimer);
+    clearTimeout(setupTimer); clearTimeout(sessionTimer); clearTimeout(idleTimer); clearInterval(clockTimer);
     if (error) sendClient({ type: 'error', ...error });
     sendClient({ type: 'interrupted' });
     const drain = processing;
@@ -512,7 +524,8 @@ export function attachLiveSession(client, options) {
 
   function publishAssistantTranscript() {
     const text = normalizeMathTranscript(assistantRawText, { final: false, knownMath: [...assistantMath, ...cancelledAssistantMath] });
-    if (text || assistantMath.length) sendClient({ type: 'transcript', role: 'ASSISTANT', text, final: false, ...(assistantMath.length ? { math: assistantMath } : {}) });
+    // spoken: caption characters of this turn so far, which the panel maps onto the audio to time highlights.
+    if (text || assistantMath.length) sendClient({ type: 'transcript', role: 'ASSISTANT', text, final: false, spoken: spokenChars, ...(assistantMath.length ? { math: assistantMath } : {}) });
   }
 
   function appendTranscript(role, value) {
@@ -523,7 +536,7 @@ export function attachLiveSession(client, options) {
       return;
     }
     const next = prior + value;
-    if (role === 'USER') userText = next; else assistantRawText = next;
+    if (role === 'USER') userText = next; else { assistantRawText = next; spokenChars += value.length; }
     // The display-only recovery cannot call a tool or change the learner's words.
     if (role === 'ASSISTANT') publishAssistantTranscript();
     else sendClient({ type: 'transcript', role, text: next, final: false });
@@ -718,7 +731,7 @@ export function attachLiveSession(client, options) {
         markActive();
         appendTranscript('ASSISTANT', content.outputTranscription.text);
         if(!discardAssistant)ensureRequestedDiagram();
-        board.caption(content.outputTranscription.text);
+        board.caption(content.outputTranscription.text, spokenChars);
       }
       if (!discardAssistant && !holdOutput && Array.isArray(content.modelTurn?.parts)) {
         for (const part of content.modelTurn.parts) {
@@ -735,6 +748,9 @@ export function attachLiveSession(client, options) {
         }
       }
       if (content.interrupted) await flushTranscripts(true);
+      // All of the reply's audio and caption have been sent; turnComplete can come much later, when
+      // the audio has played. The panel then knows the reply's own speech rate to time highlights.
+      if (content.generationComplete && !discardAssistant && !holdOutput) sendClient({ type: 'generation_complete', spoken: spokenChars });
       if (content.turnComplete) {
         await flushTranscripts(discardAssistant||holdOutput);
         if(holdOutput)holdBoundary=true;
@@ -755,7 +771,7 @@ export function attachLiveSession(client, options) {
 
   client.on('message', (raw, isBinary) => {
     if (closing) return;
-    const packetAt = Date.now();
+    const packetAt = clockNow();
     if (packetAt - inputWindowAt >= 1000) {
       floodSeconds = inputPackets > INPUT_LIMITS.packetsPerSecond ? floodSeconds + 1 : 0;
       if (inputPackets <= INPUT_LIMITS.packetsPerSecond) droppedFrames = 0;
@@ -778,7 +794,7 @@ export function attachLiveSession(client, options) {
       return;
     }
     if (input.type === 'audio') {
-      const now = Date.now();
+      const now = clockNow();
       const elapsed = Math.max(0, now - budgetAt);
       inputBudget = Math.min(INPUT_LIMITS.audioBudget, inputBudget + elapsed * INPUT_LIMITS.audioRefill);
       droppedAudio = Math.max(0, droppedAudio - elapsed * INPUT_LIMITS.audioRefill / 2);
