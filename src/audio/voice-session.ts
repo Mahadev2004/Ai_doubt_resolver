@@ -49,6 +49,7 @@ export class ClyVoiceSession {
 
   async start(getTicket: () => Promise<{ wsPath: string }>): Promise<void> {
     if (this.live || this.ending) return
+    this.guided.setBoardHidden(false)
     this.guided.reset()
     this.resetPlaybackLevel()
     this.providerFinished=false
@@ -122,6 +123,10 @@ export class ClyVoiceSession {
           this.replyHeld=true;this.stopReply(live)
         } else if(message.type==='reply_resumed') {
           this.replyHeld=false
+        } else if (message.type === 'board_mode' && (message.mode === 'hidden' || message.mode === 'guided')) {
+          this.callbacks.onEvent(message)
+          this.guided.setBoardHidden(message.mode === 'hidden')
+          return
         } else if (message.type === 'guided_cue') {
           if(this.replyHeld)return
           this.guided.enqueue(message, live.output?.currentTime ?? 0, live.nextPlayAt)

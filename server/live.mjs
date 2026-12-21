@@ -566,9 +566,16 @@ export function attachLiveSession(client, options) {
         continue;
       }
       const args = call.args ?? {};
+      if (visualQuestion && !discardAssistant && !holdOutput) board.request(userText || typedText);
       if(holdOutput){responses.push({id:call.id,name:call.name,response:{error:'The learner stopped the explanation. Wait for their next request.'}});continue;}
       if (call.name === TONE_TOOL_NAME) {
         const response = { id: call.id, name: TONE_TOOL_NAME, response: plainObject(args) && !Object.keys(args).length ? currentTone() : { error: 'No arguments accepted.' } };
+        toolResults.set(call.id, { name: call.name, args: toolArgumentsKey(args), response });
+        responses.push(response);
+        continue;
+      }
+      if (board.hidden && (call.name === POINT_TOOL_NAME || call.name === VISUAL_TOOL_NAME)) {
+        const response = { id: call.id, name: call.name, response: { displayed: false, highlighted: false, note: 'Learner requested no diagram. Continue with words and symbolic maths; do not retry visual tools.' } };
         toolResults.set(call.id, { name: call.name, args: toolArgumentsKey(args), response });
         responses.push(response);
         continue;
@@ -644,7 +651,7 @@ export function attachLiveSession(client, options) {
           if (next.length > MATH_LIMITS.items) throw new Error('Too many equations.');
           assistantMath = next;
           outputActive = true;
-          if(visualQuestion)sendClient({type:'guided_cue',id:call.id,equation:next.at(-1)});
+          if(visualQuestion&&!board.hidden)sendClient({type:'guided_cue',id:call.id,equation:next.at(-1)});
           sendClient({ type: 'math', ...next.at(-1) });
           // Replace any recovered copy now that the actual display tool owns it.
           if (assistantRawText) publishAssistantTranscript();
@@ -720,6 +727,7 @@ export function attachLiveSession(client, options) {
       }
       if(typeof content.inputTranscription?.text==='string'){
         appendTranscript('USER',content.inputTranscription.text);
+        if (visualQuestion) board.request(userText, { allowShow: false });
         if(content.inputTranscription.text.trim())markActive();
         if(isStopCommand(userText))stopCurrentReply();
         else if(isUncertainForeignCaption(userText)){uncertainCaption=true;stopCurrentReply();sendClient({type:'notice',code:'UNCERTAIN_SPEECH',message:'I may have picked up background speech. Please repeat your doubt in English or Hindi.'});}

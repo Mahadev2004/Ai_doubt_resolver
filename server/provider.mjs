@@ -1,3 +1,4 @@
+import { diagramIntent } from '../src/lib/diagram-intent.mjs'
 import { readGeminiFailure, logGeminiFailure } from './gemini-errors.mjs'
 import { buildTutorInstruction, boundedHistory, effectiveMode } from './policy.mjs'
 import { buildDashboardInstruction, mockDashboardReply } from './dashboard.mjs'
@@ -73,7 +74,7 @@ export function buildTextRequest(question, message, history, options = {}) {
   const explanationFeedback = options.explanationFeedback === undefined
     ? latestExplanationFeedback(history, { hint: effectiveMode(question, options.mode) === 'hint' }) : options.explanationFeedback
   return {
-    systemInstruction: { parts: [{ text: [buildTutorInstruction(question, { ...options, explanationFeedback }), effectiveMode(question, options.mode) === 'hint' ? null : cachedDiagramNote(question, message) ?? storedDiagramNote(question)].filter(Boolean).join('\n\n') }] },
+    systemInstruction: { parts: [{ text: [buildTutorInstruction(question, { ...options, explanationFeedback }), diagramIntent(message) === 'hide' ? 'The learner explicitly requests no diagram. Use words and symbolic maths only; no visual blocks.' : effectiveMode(question, options.mode) === 'hint' ? null : cachedDiagramNote(question, message) ?? storedDiagramNote(question)].filter(Boolean).join('\n\n') }] },
     contents: [...previous.map(turn => ({ role: turn.role, parts: [{ text: turn.text }] })), { role: 'user', parts: [{ text: message }] }],
     generationConfig: {
       maxOutputTokens: 4096,
@@ -145,9 +146,10 @@ export async function generateText(config, { question, dashboard, message, histo
         const hintOnly = effectiveMode(question ?? {}, mode) === 'hint'
         // A stored diagram counts as shown before this reply, so focus steps on it validate (history wins).
         const shown = question?.cachedVisual ? visualFence(question.cachedVisual) : null
-        let result = sanitizeVisuals(dashboard || hintOnly ? answer : withStoredDiagram(answer, question), dashboard ? null : hintOnly ? { ...question, mode: 'hint' } : question, { previousGeometry: dashboard || hintOnly ? null : lastGeometryIn([shown, ...history.map(item => item?.contentMarkdown ?? item?.text)]) })
+        const noDiagram = diagramIntent(message) === 'hide'
+        let result = sanitizeVisuals(dashboard || hintOnly || noDiagram ? answer : withStoredDiagram(answer, question), dashboard || noDiagram ? null : hintOnly ? { ...question, mode: 'hint' } : question, { previousGeometry: dashboard || hintOnly ? null : lastGeometryIn([shown, ...history.map(item => item?.contentMarkdown ?? item?.text)]) })
         // A stored diagram the model was told is already shown goes in even beside other visuals (steps).
-        if (!dashboard && !hintOnly && (question?.cachedVisual ? !diagramIn(result) : !result.includes('```cly-visual'))) {
+        if (!dashboard && !hintOnly && !noDiagram && (question?.cachedVisual ? !diagramIn(result) : !result.includes('```cly-visual'))) {
           const fallback = requestedDiagram(question, message)
           if (fallback) result = visualFence(fallback)+'\n\n'+result.replace(/(?:I(?: am|'m) unable to (?:display|show) (?:the |a )?(?:visual|diagram)(?: at the moment)?|I (?:cannot|can't) (?:display|show) (?:the |a )?(?:visual|diagram))[,.:]?\s*(?:but\s+)?/gi,'').trim()
         }

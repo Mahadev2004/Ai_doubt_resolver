@@ -131,3 +131,19 @@ test('generation_complete gives the reply its own speech rate before its audio h
  // Nothing to learn from a reply that is already closed.
  t.complete(60);t.tick(60);t.generated(5);assert.equal(t.steps.length,2)
 })
+
+test('hiding board cancels pending highlights and ignores visual work without stopping the next guided turn',()=>{
+ const events=[];const t=new GuidedTimeline(e=>events.push(e))
+ t.enqueue({id:'diagram',visual:{type:'geometry'}},0,0)
+ t.audio({duration:5},0)
+ t.enqueue({id:'pending',visual:{type:'geometry',focusTargets:['line:A:B']}},1,5)
+ t.setBoardHidden(true)
+ t.enqueue({id:'late',visual:{type:'geometry'}},2,5)
+ t.enqueue({id:'equation',equation:{latex:'x=2'}},2,5)
+ t.audio({duration:5},5);t.tick(20);t.complete(20)
+ assert.equal(t.steps.length,0)
+ assert.deepEqual(events.filter(e=>e.type==='guided_active').map(e=>e.id),['diagram'])
+ t.setBoardHidden(false)
+ t.enqueue({id:'new',visual:{type:'geometry'}},21,21)
+ assert.equal(events.filter(e=>e.type==='guided_active').at(-1).id,'new')
+})

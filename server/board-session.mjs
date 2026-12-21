@@ -1,3 +1,4 @@
+import { diagramIntent } from '../src/lib/diagram-intent.mjs'
 /**
  * The voice board for one Live session (Cly 1.16.0): which visual is on the board and which of
  * its parts are lit. Until 1.15.0 this state lived as a dozen loose variables inside
@@ -55,7 +56,7 @@ export function createBoardSession({ question = null, history = [], send, blocke
   if (visual && question) visual = reconcileReviewed(question, visual)
   let captionTail = ''; let lastFocusKey = ''; let captionCues = 0
   let stateTail = ''; let lastState = null
-  let shownDiagram = false; let typedRequest = ''
+  let shownDiagram = false; let typedRequest = ''; let hidden = false; let hiddenNotified = false
   const states = Boolean(reviewedOf(question)?.states)
   const stateType = reviewedOf(question)?.states?.[0]?.visual.type
   const hint = () => question?.mode === 'hint'
@@ -74,12 +75,26 @@ export function createBoardSession({ question = null, history = [], send, blocke
 
   return {
     get visual() { return visual },
+    get hidden() { return hidden },
+    // Negative intent can be honoured on a partial speech caption. Positive intent
+    // is applied only at the reply boundary, so 'diagram ... ke bina' cannot re-show it.
+    request(text, { allowShow = true } = {}) {
+      const intent = diagramIntent(text)
+      if (intent === 'hide' && (!hidden || !hiddenNotified)) {
+        hidden = true; hiddenNotified = true; captionTail = ''; stateTail = ''; lastFocusKey = ''
+        send({ type: 'board_mode', mode: 'hidden', visual })
+      } else if (intent === 'show' && hidden && allowShow) {
+        hidden = false; shownDiagram = false; captionTail = ''; stateTail = ''; lastFocusKey = ''
+        send({ type: 'board_mode', mode: 'guided' })
+      }
+      return intent
+    },
     parts() { return pointableParts(visual) },
 
     /** Cly's speech so far this turn: switches reviewed states and lights the parts it names. */
     /** delta: new caption text; spoken: characters of this turn's caption so far, delta included. */
     caption(delta, spoken) {
-      if (!visual || typeof delta !== 'string' || !delta) return
+      if (hidden || !visual || typeof delta !== 'string' || !delta) return
       // Where the words were said, so the panel lights a part when its audio plays.
       const at = after => Number.isSafeInteger(spoken) ? { spoken: Math.max(0, spoken - (Number.isFinite(after) ? after : 0)) } : {}
       if (states && visual.type === stateType && !blocked()) {
@@ -108,15 +123,17 @@ export function createBoardSession({ question = null, history = [], send, blocke
     },
 
     /** The learner typed this request (spoken requests come from the live caption instead). */
-    typed(text) { typedRequest = String(text ?? '') },
+    typed(text) { typedRequest = String(text ?? ''); this.request(typedRequest) },
 
     /**
      * Shows the question's reviewed or derived diagram when the learner asked for one and Cly has
      * not drawn one this turn. Returns the visual for the caller to save in the reply, or null.
      */
     ensureRequested(spoken, forceArrangement = false) {
-      if (shownDiagram || blocked() || !question) return null
+      if (blocked() || !question) return null
       const request = spoken || typedRequest
+      this.request(request)
+      if (hidden || shownDiagram) return null
       const found = requestedDiagram(question, forceArrangement ? `${request} diagram` : request)
       if (!found) return null
       put(found); shownDiagram = true
@@ -127,6 +144,7 @@ export function createBoardSession({ question = null, history = [], send, blocke
 
     /** point_at: lights the named parts. Throws (with a short reason) when nothing matches. */
     pointAt(args, id) {
+      if (hidden) throw new TypeError('board_hidden')
       const focus = normalizePointAt(args, visual)
       light(focus, id)
       logVisual('voice', 'pointed', { type: visual.type })
@@ -135,7 +153,7 @@ export function createBoardSession({ question = null, history = [], send, blocke
 
     /** A voice focus step on a figure already on the board lights it instead of drawing it again. */
     focusStep(spec, id) {
-      if (spec?.type !== 'focus' || spec.targets?.length || hint() || visual?.type !== 'geometry') return false
+      if (hidden || spec?.type !== 'focus' || spec.targets?.length || hint() || visual?.type !== 'geometry') return false
       light(normalizePointAt({ segments: spec.segments ?? [], points: spec.points ?? [], ...(spec.note ? { note: spec.note } : {}) }, visual), id)
       logVisual('voice', 'pointed', { type: 'geometry' })
       return true
@@ -143,7 +161,7 @@ export function createBoardSession({ question = null, history = [], send, blocke
 
     /** A step list during a reviewed figure's explanation keeps that figure on the board. */
     keepForSteps(spec, id) {
-      if (spec?.type !== 'steps' || !keepsReviewedBoard(question, visual)) return null
+      if (hidden || spec?.type !== 'steps' || !keepsReviewedBoard(question, visual)) return null
       const kept = reviewedOf(question).diagram
       put(kept)
       send({ type: 'guided_cue', id, visual: kept })
@@ -152,6 +170,7 @@ export function createBoardSession({ question = null, history = [], send, blocke
 
     /** A visual that passed validation: reviewed data wins, then it goes on the board. */
     shown(checked, id) {
+      if (hidden) return null
       const final = reconcileReviewed(question, checked)
       if (DIAGRAM_TYPES.includes(final.type)) shownDiagram = true
       if (POINTABLE.includes(final.type) && !final.focus) put(final)
@@ -160,6 +179,6 @@ export function createBoardSession({ question = null, history = [], send, blocke
     },
 
     /** A turn ended: the next turn may show a diagram again and lights parts afresh. */
-    endTurn() { shownDiagram = false; typedRequest = ''; captionTail = ''; lastFocusKey = ''; captionCues = 0 },
+    endTurn() { hiddenNotified = false; shownDiagram = false; typedRequest = ''; captionTail = ''; lastFocusKey = ''; captionCues = 0 },
   }
 }

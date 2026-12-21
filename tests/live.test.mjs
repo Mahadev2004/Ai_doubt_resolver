@@ -813,3 +813,35 @@ test('the spoken count sent with captions leaves out the diagram text saved besi
   assert.equal(t.spoken, 'Look at the triangle. '.length);
   await f.session.close();
 });
+
+test('spoken no-diagram follow-up hides once, blocks late visual tools, but still delivers equations and speech',async()=>{
+ const triangle={type:'geometry',points:[{id:'A',x:0,y:0},{id:'B',x:4,y:0},{id:'C',x:0,y:3}],segments:[{from:'A',to:'B'},{from:'B',to:'C'},{from:'A',to:'C'}]}
+ const f=fixture({visualQuestion:{id:'q-hide',stem:'Triangle ABC',mode:'explain'}});await ready(f)
+ try {
+  f.upstream.receive({toolCall:{functionCalls:[{id:'first-fig',name:'show_visual',args:triangle}]}})
+  await tick()
+  f.upstream.receive({serverContent:{outputTranscription:{text:'Side AB.'},turnComplete:true}})
+  await tick();await tick()
+  const before=f.client.sent.filter(e=>e.type==='guided_cue').length
+  assert.ok(before>0)
+  f.upstream.receive({serverContent:{inputTranscription:{text:'diagram ke '}}})
+  f.upstream.receive({serverContent:{inputTranscription:{text:'bina samjhao'}}})
+  await tick()
+  f.upstream.receive({toolCall:{functionCalls:[{id:'late-point',name:'point_at',args:{segments:['AB']}},{id:'late-fig',name:'show_visual',args:triangle},{id:'math-no-fig',name:'show_math',args:{latex:'x=4'}}]}})
+  f.upstream.receive({serverContent:{outputTranscription:{text:'Side AB is four.'},modelTurn:{parts:[{inlineData:{data:audio,mimeType:'audio/pcm;rate=24000'}}]},turnComplete:true}})
+  await tick();await tick()
+  assert.equal(f.client.sent.filter(e=>e.type==='board_mode'&&e.mode==='hidden').length,1)
+  assert.equal(f.client.sent.filter(e=>e.type==='guided_cue').length,before)
+  assert.ok(f.client.sent.some(e=>e.type==='math'&&e.latex==='x=4'))
+  assert.ok(f.client.sent.some(e=>e.type==='audio'))
+  const responses=f.upstream.sent.filter(e=>e.toolResponse).flatMap(e=>e.toolResponse.functionResponses)
+  assert.equal(responses.find(e=>e.id==='late-point').response.highlighted,false)
+  assert.equal(responses.find(e=>e.id==='late-fig').response.displayed,false)
+  f.client.receive({type:'text',text:'diagram dikhao'})
+  await tick();await tick()
+  assert.ok(f.client.sent.some(e=>e.type==='board_mode'&&e.mode==='guided'))
+  f.upstream.receive({toolCall:{functionCalls:[{id:'new-fig',name:'show_visual',args:triangle}]}})
+  await tick()
+  assert.ok(f.client.sent.some(e=>e.type==='guided_cue'&&e.id==='new-fig'))
+ } finally {await f.session.close()}
+})

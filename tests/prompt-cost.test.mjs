@@ -83,3 +83,17 @@ test('focus steps on a stored diagram are kept for a learner who has not seen it
   assert.match(reply, /"focus":true/)
   assert.match(reply, /"caption":"Triangle ABC"/)
 })
+
+test('explicit no-diagram text request prevents both cached and model-generated diagrams', async()=>{
+ const {generateText}=await import('../server/provider.mjs')
+ const triangle={type:'geometry',points:[{id:'A',x:0,y:0},{id:'B',x:4,y:0},{id:'C',x:0,y:3}],segments:[{from:'A',to:'B'},{from:'B',to:'C'}]}
+ const payload={candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({answer:'Use Pythagoras.\n\n```cly-visual\n'+JSON.stringify(triangle)+'\n```\n\n$BC=5$'})}]}}]}
+ const config={provider:'gemini',apiKey:'test-key',textModel:'test-model',textTimeoutMs:5000}
+ const question={id:'q-no-fig',topic:'Triangles',stem:'Triangle ABC',cachedVisual:triangle}
+ const reply=await generateText(config,{question,message:'diagram ke bina samjhao'},{fetchImpl:async(_url,options)=>{
+   assert.match(JSON.parse(options.body).systemInstruction.parts[0].text,/explicitly requests no diagram/)
+   return new Response(JSON.stringify(payload),{status:200})
+ }})
+ assert.doesNotMatch(reply,/cly-visual/)
+ assert.match(reply,/BC=5/)
+})

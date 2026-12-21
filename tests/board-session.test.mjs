@@ -92,3 +92,33 @@ test('a caption cue carries where its words were said, for the panel to time the
   board.caption('Look at side BC now.')
   assert.equal('spoken' in sent.filter(e => e.type === 'guided_cue').at(-1), false)
 })
+
+test('negative diagram intent hides the previous board and blocks all focus until a new explicit request', async () => {
+  const { requestsDiagram } = await import('../server/visuals.mjs')
+  const { diagramIntent } = await import('../src/lib/diagram-intent.mjs')
+  for (const text of ['explain without a diagram','diagram ke bina samjhao','bina diagram ke samjhao','diagram के बिना समझाओ','बिना डायग्राम के समझाओ',"don't show the diagram",'explain without using a diagram','diagram mat dikhao']) {
+    assert.equal(diagramIntent(text),'hide',text)
+    assert.equal(requestsDiagram(text),false,text)
+  }
+  const {board,sent}=session({question:{id:'q',stem:'Triangle'},history:[visualFence(geometry)]})
+  const previous=board.visual
+  board.typed('diagram ke bina samjhao')
+  assert.equal(board.hidden,true)
+  assert.deepEqual(sent.map(e=>e.type),['board_mode'])
+  assert.equal(sent[0].visual,previous)
+  board.caption('Now side AB')
+  assert.throws(()=>board.pointAt({segments:['AB']},'blocked'),/board_hidden/)
+  assert.equal(board.shown(geometry,'blocked'),null)
+  assert.equal(board.ensureRequested('diagram ke bina samjhao',true),null)
+  board.endTurn()
+  board.caption('Side BC')
+  board.request('Explain side AB in the diagram')
+  assert.equal(board.hidden,true)
+  board.request('diagram', {allowShow:false})
+  assert.equal(board.hidden,true)
+  assert.equal(sent.length,1)
+  board.request('diagram dikhao')
+  assert.equal(board.hidden,false)
+  board.caption('side AB')
+  assert.deepEqual(sent.map(e=>e.type),['board_mode','board_mode','guided_cue'])
+})

@@ -21,11 +21,17 @@ export class GuidedTimeline {
   private seconds = 0
   private completeAt: number | null = null
   private nextTurn = false
+  private boardHidden = false
   private speech: Speech = { segments:[], chars:0, done:false }
   private charsPerSecond = DEFAULT_CHARS_PER_SECOND
   constructor(private emit:(event:VoiceEvent)=>void) {}
   reset() { this.steps=[];this.pending=null;this.active=-1;this.seconds=0;this.completeAt=null;this.nextTurn=false;this.emit({type:'guided_reset'}) }
+  setBoardHidden(hidden:boolean) {
+    if(this.boardHidden===hidden)return
+    this.boardHidden=hidden;this.reset();this.speech={segments:[],chars:0,done:false}
+  }
   enqueue(event:VoiceEvent, now:number, queuedUntil:number) {
+    if(this.boardHidden)return
     if(typeof event.id!=='string'||(!event.visual&&!event.equation)) return
     this.tick(now)
     let carry:unknown; let pinned:unknown[]|undefined
@@ -52,6 +58,7 @@ export class GuidedTimeline {
   }
   /** Caption characters of the current reply so far (from the server's transcript events). */
   spoken(chars:number) {
+    if(this.boardHidden)return
     if(!Number.isSafeInteger(chars)||chars<0)return
     const speech=this.currentSpeech()
     speech.chars=Math.max(speech.chars,chars)
@@ -87,6 +94,7 @@ export class GuidedTimeline {
     return last.when+last.dur+offset
   }
   audio(buffer:AudioBuffer, when:number) {
+    if(this.boardHidden)return
     this.currentSpeech().segments.push({when,dur:buffer.duration})
     // A newly arriving answer must not overwrite a fully played previous answer.
     if(this.nextTurn && !this.pending){return}
@@ -120,6 +128,7 @@ export class GuidedTimeline {
   }
   // A highlight set just past the reply's last audio still shows while that audio plays.
   complete(when:number){
+    if(this.boardHidden)return
     this.pending=null;this.completeAt=when
     // The whole reply is known now: its caption length over its audio is its own speech rate.
     const speech=this.speech;speech.done=true

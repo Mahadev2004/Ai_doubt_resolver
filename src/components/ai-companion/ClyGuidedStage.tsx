@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { GuidedStep } from '@/audio/guided-timeline'
 import { ClyVisual, type ClyVisualSpec } from './ClyVisual'
 import { ClyMathText } from './ClyMathText'
@@ -63,3 +63,18 @@ export function pinnedEquations(steps:GuidedStep[],current:number){
   }
   return readMathSnippets([...seen.values()].slice(-4))??[]
 }
+
+/** A saved diagram is a static reference, not a live teaching sequence. */
+export const ClyStaticBoard=memo(function ClyStaticBoard({visual}:{visual:ClyVisualSpec}){
+  const [pinned,setPinned]=useState(false)
+  // Remove emphasis, but preserve unrevealed parts and the validated diagram data.
+  const clean: ClyVisualSpec = {...visual,focusTargets:[]}
+  if(clean.type==='geometry'){clean.points=clean.points.map(p=>({...p,highlight:false}));clean.segments=clean.segments.map(s=>({...s,highlight:false}))}
+  if(clean.type==='arrangement')clean.items=clean.items.map(item=>({...item,active:false}))
+  if(clean.type==='equation')clean.terms=clean.terms.map(term=>({...term,active:false}))
+  if(clean.type==='table')clean.active=[]
+  return <section aria-label="Teaching board" className="shrink-0 min-w-0 border-y border-line bg-paper px-3 py-2" style={{maxHeight:'44%',display:'flex',flexDirection:'column'}}>
+    <div className="flex items-center justify-between gap-1 text-xs"><span className="font-semibold text-ink">Teaching board</span><button type="button" className="text-indigo" onClick={()=>setPinned(v=>!v)}>{pinned?'Unpin':'Pin'}</button></div>
+    {pinned?<div className="min-h-0 overflow-auto overscroll-contain"><ClyVisual visual={clean}/></div>:<p className="text-xs text-ink-muted">Visual hidden. Pin to review the diagram.</p>}
+  </section>
+})
