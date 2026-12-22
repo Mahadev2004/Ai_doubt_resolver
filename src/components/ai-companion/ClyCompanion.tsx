@@ -9,6 +9,7 @@ import { ClyLauncher, VOICE_ORB_SIZE } from './ClyLauncher'
 import { ClyAvatar } from './ClyAvatar'
 import { ClyOrb } from './ClyOrb'
 import { ClyMarkdown } from './ClyMarkdown'
+import { ClyBoardPane } from './ClyBoardPane'
 import { ClyGuidedStage, ClyStaticBoard } from './ClyGuidedStage'
 import { ClyPastChatsButton, ClyUsageButton } from './ClyHistoryControls'
 import { ClyDoubtLogButton } from './ClyDoubtLog'
@@ -63,6 +64,8 @@ export type ClyCompanionProps = {
   resumeLastDoubtOnOpen?: boolean
   onResumeLastDoubt?: (resume: DashboardResumeTarget, signal: AbortSignal) => void | Promise<void>
   onBackToDashboard?: () => void
+  /** On a wide screen the teaching board takes the page's half and the question shrinks above it. */
+  boardBeside?: boolean
 }
 
 /** Cookie-authenticated tutor in the deployed Cly launcher and panel layout. */
@@ -72,7 +75,7 @@ export function ClyCompanion({
   renderHeaderActions, renderFooterActions, showProgressControls = false,
   showPreferences = false, showSendButton = false, connectionState = 'idle',
   connectionError = null, onRetryConnection, privacyPolicyHref, turnMode = 'explain',
-  mode = 'question', resumeLastDoubtOnOpen = false, onResumeLastDoubt, onBackToDashboard,
+  mode = 'question', resumeLastDoubtOnOpen = false, onResumeLastDoubt, onBackToDashboard, boardBeside = true,
 }: ClyCompanionProps) {
   const localHandle = useClyCompanion()
   const { open, setOpen, selection, setSelection } = externalHandle ?? localHandle
@@ -133,6 +136,16 @@ export function ClyCompanion({
   const endVoice = useRef(voice.end)
   endVoice.current = voice.end
   const voiceActive = voice.state !== 'idle'
+  // The next reply clears the board a moment before it draws: the pane waits that long, so the page does not flash through.
+  const onBoard = voice.guided.steps.length > 0
+  const [heldPane, setHeldPane] = useState(false)
+  useEffect(() => {
+    if (onBoard) { setHeldPane(true); return }
+    const timer = window.setTimeout(() => setHeldPane(false), 1200)
+    return () => clearTimeout(timer)
+  }, [onBoard])
+  // A new board shows itself; one the learner asked to hide stays folded until they open it.
+  useEffect(() => setVisualPinned(!voice.hiddenBoard), [voice.guided.steps[0]?.id, voice.hiddenBoard?.revision])
   const voiceBusy = voice.state === 'starting' || voice.state === 'ending'
   const activeSeconds = useQuestionActivity(dashboard || !enabled || !canLoad ? null : questionId, voice.state, voice.reportActivity)
   const questionActivity = () => dashboard ? {} : { activeSeconds: activeSeconds() }
@@ -347,7 +360,7 @@ export function ClyCompanion({
   const row = (role: 'USER' | 'ASSISTANT', text: string, key: string, interrupted = false, live = false, math?: Equation[], final = true) => role === 'USER' ? (
     <div key={key} className="flex justify-end"><div className="max-w-[88%] break-words rounded-2xl rounded-br-md bg-indigo-tint px-3.5 py-2.5 text-sm leading-6 text-ink"><p className="whitespace-pre-wrap">{text}</p></div></div>
   ) : (
-    <div key={key} className="cly-reply min-w-0 space-y-2 text-sm leading-6 text-ink"><ClyMarkdown content={text} final={final} knownMath={math} suppressVisuals={!dashboard && live && (voice.hiddenBoard!==null || (visualPinned && voice.guided.steps.length>0))} onVisualAsk={!dashboard && data && !busy && !voiceBusy ? label => { setDraft(`Can you explain this part of the visual: ${label.slice(0, 240)}?`); inputRef.current?.focus() } : undefined} />{!(!dashboard && live && visualPinned && voice.guided.steps.length>0) ? math?.map(equation) : null}{interrupted ? <p className="mt-1 text-xs text-ink-muted">Interrupted. The transcript may include words that did not play.</p> : null}{live ? <span className="sr-only">Live transcript</span> : null}</div>
+    <div key={key} className="cly-reply min-w-0 space-y-2 text-sm leading-6 text-ink"><ClyMarkdown content={text} final={final} knownMath={math} suppressVisuals={!dashboard && live && (voice.hiddenBoard!==null || (visualPinned && voice.guided.steps.length>0))} onVisualAsk={!dashboard && data && !busy && !voiceBusy ? label => { setDraft(`Can you explain this part of the visual: ${label.slice(0, 240)}?`); inputRef.current?.focus() } : undefined} />{!(!dashboard && live && visualPinned && !voice.hiddenBoard && voice.guided.steps.length>0) ? math?.map(equation) : null}{interrupted ? <p className="mt-1 text-xs text-ink-muted">Interrupted. The transcript may include words that did not play.</p> : null}{live ? <span className="sr-only">Live transcript</span> : null}</div>
   )
   const liveIds = new Set(voice.turns.filter(turn => turn.final).map(turn => turn.id))
   const shownMessages = data?.messages.filter(message => !voiceActive || !liveIds.has(message.id)) ?? []
@@ -365,6 +378,11 @@ export function ClyCompanion({
   const visibleError = connectionError ?? error ?? voice.error
   const compactHeader = docked && width === 'compact'
   if (!enabled) return null
+  const askAbout = (label: string) => { setDraft(`Can you explain this part: ${label.slice(0, 240)}?`); inputRef.current?.focus() }
+  const beside = boardBeside && docked && visualPinned
+  const boardProps = { pinned: visualPinned, onPinnedChange: setVisualPinned, fill: beside }
+  const board = dashboard ? null : voice.hiddenBoard ? voice.hiddenBoard.visual ? <ClyStaticBoard key={voice.hiddenBoard.revision} visual={voice.hiddenBoard.visual} {...boardProps} /> : null
+    : voice.guided.steps.length > 0 ? <ClyGuidedStage steps={voice.guided.steps} index={voice.guided.index} voiceActive={voiceActive} paused={voice.guided.paused} finished={voice.guided.finished} pause={voice.pausePlayback} resume={voice.resumePlayback} onAsk={askAbout} {...boardProps} /> : null
   const panelBody = (
     <div className="relative flex h-full min-h-0 flex-col bg-paper">
       <header className={cn('relative grid min-h-[88px] shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex sm:py-0 sm:pl-[92px]', compactHeader ? 'sm:gap-2' : 'sm:gap-3')}>
@@ -379,7 +397,7 @@ export function ClyCompanion({
         <button type="button" onClick={close} className="col-start-2 row-start-1 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-paper-2 hover:text-ink-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo" aria-label="Close Cly"><X aria-hidden="true" className="size-4" /></button>
       </header>
       {onBackToDashboard && !dashboard ? <div className="shrink-0 px-4 pb-3"><button type="button" onClick={() => { if (!busy && !voiceActive) onBackToDashboard() }} disabled={busy || voiceActive} className="cly-chip !py-1 !text-xs"><ArrowLeft aria-hidden="true" className="size-3.5" />Back to progress</button></div> : null}
-      {!dashboard && voice.hiddenBoard?.visual ? <ClyStaticBoard key={voice.hiddenBoard.revision} visual={voice.hiddenBoard.visual}/> : !dashboard && !voice.hiddenBoard && voice.guided.steps.length > 0 ? <ClyGuidedStage steps={voice.guided.steps} index={voice.guided.index} voiceActive={voiceActive} paused={voice.guided.paused} finished={voice.guided.finished} pause={voice.pausePlayback} resume={voice.resumePlayback} onPinnedChange={setVisualPinned} onAsk={label=>{setDraft(`Can you explain this part: ${label.slice(0,240)}?`);inputRef.current?.focus()}} /> : null}
+      {beside ? null : board}
       <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-1" style={{ overflowAnchor: 'none' }} role="log" aria-label="Conversation with Cly" aria-live="polite" aria-relevant="additions text">
         <div ref={contentRef} className="space-y-5">
           {loading || connectionState === 'connecting' ? <div role="status" aria-label="Opening Cly" className="space-y-3 px-1 pt-2" aria-busy="true"><div className="h-4 w-3/4 animate-pulse rounded bg-paper-2 motion-reduce:animate-none" /><div className="h-4 w-1/2 animate-pulse rounded bg-paper-2 motion-reduce:animate-none" /><span className="sr-only">Opening Cly…</span></div> : null}
@@ -428,6 +446,7 @@ export function ClyCompanion({
   )
   return <>
     <ClyLauncher open={open} docked={docked} showHelpLabel={dashboard} voiceState={voiceActive ? voice.state === 'speaking' ? 'speaking' : voice.state === 'thinking' || voice.state === 'starting' || voice.state === 'ending' ? 'thinking' : 'listening' : null} voiceConnecting={voice.state === 'starting'} voiceLevelRef={voice.playbackLevelRef} voiceName={voiceActive ? voice.activeVoice ?? voiceName : voiceName} voicePaused={voice.guided.paused} onClick={() => open ? close() : setOpen(true)} />
+    {open && beside && (board || heldPane) && questionId ? <ClyBoardPane questionId={questionId} questionLabel={questionLabel}>{board}</ClyBoardPane> : null}
     {open ? docked ? createPortal(<aside aria-label="Cly" data-ai-companion-panel onKeyDown={closeOnEscape} style={{ boxShadow: 'var(--shadow-sm)' }} className={cn('fixed right-0 top-8 bottom-8 z-50 flex flex-col overflow-hidden rounded-l-2xl border-l border-line bg-paper', 'animate-in slide-in-from-right duration-300 ease-out motion-reduce:animate-none', CLY_PANEL_WIDTHS[width].widthClass)}>{panelBody}</aside>, document.body) : <aside ref={inlinePanelRef} aria-label="Cly" data-ai-companion-panel onKeyDown={closeOnEscape} style={{ boxShadow: 'var(--shadow-sm)' }} className="relative z-10 mt-4 flex h-[min(40rem,calc(100dvh-7rem))] w-full flex-col overflow-hidden rounded-[18px] border border-line bg-paper">{panelBody}</aside> : null}
   </>
 }
