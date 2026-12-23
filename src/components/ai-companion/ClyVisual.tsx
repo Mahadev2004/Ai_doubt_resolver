@@ -241,24 +241,24 @@ const OBJECT_ICONS: Record<string, LucideIcon> = { person: User, book: BookOpen,
 /** A small picture of a thing in the question (names: OBJECT_ICONS in server/visuals.mjs). */
 function ObjectIcon({ name }: { name: string }) {
   const own = name === 'chair' ? <path d="M7 3v18M7 13h10v8" /> : name === 'table' ? <path d="M2 8h20M5 8v12M19 8v12M5 12h14" /> : name === 'coin' ? <><circle cx={12} cy={12} r={9} /><path d="M9 8h6M9 11h6M9 8c5 0 5 5.5 0 5.5l4.5 4" /></> : null
-  if (own) return <svg aria-hidden viewBox="0 0 24 24" className="size-20" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">{own}</svg>
+  if (own) return <svg aria-hidden viewBox="0 0 24 24" className="size-[26px]" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">{own}</svg>
   const Icon = OBJECT_ICONS[name] ?? Shapes
-  return <Icon aria-hidden className="size-20" strokeWidth={1.3} />
+  return <Icon aria-hidden className="size-[26px]" strokeWidth={1.3} />
 }
 function ObjectsView({ visual }: { visual: Objects }) {
   const part = useParts()
   const math = (value: string) => <ClyMathText text={diagramLabelText(value)} preserveWhitespace={false} />
-  return <Frame caption={visual.caption} label="Things in the question"><div className="flex flex-wrap items-stretch justify-center gap-x-4 gap-y-3 py-2">
+  return <Frame caption={visual.caption} label="Things in the question"><div className="flex flex-wrap items-stretch justify-center gap-x-3 gap-y-1">
     {visual.items.map((item, i) => <div key={i} className="contents">
-      {i && visual.total ? <span aria-hidden className="self-center text-xl text-ink-muted">+</span> : null}
-      <div {...part('item:' + i, [item.label, [item.count, item.each].filter(Boolean).join(' × '), item.result].filter(Boolean).join(', '))} className="flex min-w-32 max-w-56 flex-col items-center rounded-xl bg-paper-2 px-4 py-3 text-center">
+      {i && visual.total ? <span aria-hidden className="self-center text-sm text-ink-muted">+</span> : null}
+      <div {...part('item:' + i, [item.label, [item.count, item.each].filter(Boolean).join(' × '), item.result].filter(Boolean).join(', '))} className="flex max-w-40 flex-col items-center rounded-lg px-2 py-1 text-center">
         <span className="text-indigo"><ObjectIcon name={item.icon} /></span>
-        {item.count || item.each ? <span className="mt-2 text-xl font-semibold tabular-nums text-ink">{item.count ? math(item.count) : null}{item.count && item.each ? ' × ' : null}{item.each ? math(item.each) : null}</span> : null}
-        {item.result ? <span className="text-lg font-semibold tabular-nums text-indigo">{item.count || item.each ? '= ' : null}{math(item.result)}</span> : null}
-        <span className="mt-1 text-xs text-ink-2">{item.label}</span>
+        {item.count || item.each ? <span className="mt-0.5 text-sm font-semibold tabular-nums text-ink">{item.count ? math(item.count) : null}{item.count && item.each ? ' × ' : null}{item.each ? math(item.each) : null}</span> : null}
+        {item.result ? <span className="text-sm font-semibold tabular-nums text-indigo">{item.count || item.each ? '= ' : null}{math(item.result)}</span> : null}
+        <span className="text-xs leading-4 text-ink-2">{item.label}</span>
       </div>
     </div>)}
-    {visual.total ? <><span aria-hidden className="self-center text-xl text-ink-muted">=</span><span {...part('total', 'Total: ' + visual.total)} className="self-center rounded-xl bg-indigo-tint px-4 py-3 text-xl font-semibold text-ink">{math(visual.total)}</span></> : null}
+    {visual.total ? <><span aria-hidden className="self-center text-sm text-ink-muted">=</span><span {...part('total', 'Total: ' + visual.total)} className="self-center rounded-lg bg-indigo-tint px-2 py-1 text-sm font-semibold text-ink">{math(visual.total)}</span></> : null}
   </div></Frame>
 }
 
