@@ -8,6 +8,7 @@ import { loadConfig, publicConfig, VOICES, DEFAULT_VOICE } from './config.mjs'
 import { createStore } from './store.mjs'
 import { verifySiteToken, readCookie, sessionCookie } from './auth.mjs'
 import { generateText, ProviderError } from './provider.mjs'
+import { createPictures, drawPicture, withPicture } from './picture.mjs'
 import { buildTutorInstruction, boundedHistory, effectiveMode, isSummaryRequest, progressReply } from './policy.mjs'
 import { attachLiveSession } from './live.mjs'
 import { loadDemoCurriculum } from './curriculum.mjs'
@@ -86,9 +87,10 @@ function publicQuestion(q) {
 }
 function loopback(address) { return address === '::1' || address === '127.0.0.1' || address?.startsWith('::ffff:127.') }
 
-export function createApp({ config = loadConfig(), store: suppliedStore, textProvider = generateText, liveFactory = attachLiveSession } = {}) {
+export function createApp({ config = loadConfig(), store: suppliedStore, textProvider = generateText, liveFactory = attachLiveSession, pictureProvider = textProvider === generateText ? drawPicture : null } = {}) {
   if (!suppliedStore) mkdirSync(dirname(config.databasePath), { recursive: true, mode: 0o700 })
   const store = suppliedStore || createStore(config.databasePath)
+  const pictureOf = createPictures({ config, store, draw: pictureProvider })
   const active = new Map()
   const tickets = new Map()
   const rates = new Map()
@@ -413,7 +415,9 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
         const history = originalHistory.slice(0, -2).filter(item => target.mode !== 'hint' || item.hintOnly)
         const explanationFeedback = latestExplanationFeedback(originalHistory, { hint: effectiveMode(question, target.mode) === 'hint' })
         const shared = withCachedVisual(store, question, effectiveMode(question, target.mode))
-        const answer = await textProvider(config, { question: shared, message: target.message, history, mode: target.mode, language: selectedLanguage, teachingStyle: style, learnerProfile, explanationFeedback, signal: controller.signal, onUsage: countUsage(session.userId) })
+        const picture = pictureOf(question, { mode: effectiveMode(question, target.mode), onUsage: countUsage(session.userId) })
+        const reply = await textProvider(config, { question: shared, message: target.message, history, mode: target.mode, language: selectedLanguage, teachingStyle: style, learnerProfile, explanationFeedback, signal: controller.signal, onUsage: countUsage(session.userId) })
+        const answer = withPicture(reply, await picture, target.message, history)
         reuseDiagram(shared, target.message, answer, target.mode)
         if (controller.signal.aborted || !store.getSession(session.token)) return json(res, 409, { error: { code: 'CANCELLED', message: 'This reply was stopped because the session changed.' } })
         store.commitReplyRetry(session.userId, value.id, clientTurnId, messageId, answer)
@@ -445,10 +449,13 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
       res.on('close', onClose)
       try {
         const shared = summary ? question : withCachedVisual(store, question, effectiveMode(question, requestedMode))
-        const answer = summary ? progressReply(store.getProgress(session.userId), selectedLanguage, message) : await textProvider(config, {
-          question: shared, message, history: store.listMessages(session.userId, value.id),
+        const history = summary ? [] : store.listMessages(session.userId, value.id)
+        const picture = summary ? null : pictureOf(question, { mode: effectiveMode(question, requestedMode), onUsage: countUsage(session.userId) })
+        const reply = summary ? progressReply(store.getProgress(session.userId), selectedLanguage, message) : await textProvider(config, {
+          question: shared, message, history,
           mode: requestedMode, language: selectedLanguage, teachingStyle: style, learnerProfile, signal: controller.signal, onUsage: countUsage(session.userId),
         })
+        const answer = withPicture(reply, await picture, message, history)
         if (!summary) reuseDiagram(shared, message, answer, requestedMode)
         if (controller.signal.aborted) return json(res, 409, { error: { code: 'CANCELLED', message: 'This reply was stopped because the session changed.' } })
         store.commitTurn(session.userId, value.id, clientTurnId, { userText: message, assistantText: answer, mode: summary ? 'SUMMARY' : 'TEXT', hintOnly: effectiveMode(question, requestedMode) === 'hint' })
@@ -559,6 +566,7 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
         liveContext = {
           systemInstruction: [buildTutorInstruction(question, { mode: item.mode, language: settings.selectedLanguage, voice: true, teachingStyle: settings.style, learnerProfile, explanationFeedback: latestExplanationFeedback(messages, { hint: effectiveMode(question, item.mode) === 'hint' }) }), objectsNote(visualQuestion, { voice: true }), storedDiagramNote(visualQuestion, { voice: true })].filter(Boolean).join('\n\n'),
           visualQuestion,
+          picture: pictureOf(question, { mode: effectiveMode(question, item.mode), onUsage: countUsage(session.userId) }),
           onVisual: (visual, request) => rememberDiagram(store, question, request, visual, effectiveMode(question, item.mode)),
           ...(item.preferenceInputs?.teachingStyle === undefined ? {initialActiveSeconds:item.preferenceInputs?.activeSeconds,getTeachingTone:seconds=>resolveQuestionTone(store,session.userId,question.id,seconds).style}:{}),
           history: boundedHistory(messages, { hint: effectiveMode(question, item.mode) === 'hint' }),

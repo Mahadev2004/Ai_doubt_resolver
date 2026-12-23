@@ -125,13 +125,9 @@ export function thingsIn(question) {
 
 /**
  * Owner's rule (23 Dec 2026): every question whose statement can be shown with small pictures shows
- * them. Sent only with those questions, so the others do not pay for these words on every turn.
+ * them. The program does that itself (server/picture.mjs); Cly is only told, so it does not repeat them.
  */
 export function objectsNote(question, { voice = false } = {}) {
-  const things = thingsIn(question)
-  if (!things.length) return null
-  const how = voice ? 'call show_visual with type "objects" before you speak about it' : `put one "objects" block in a ${VISUAL_FENCE} fence before your explanation`
-  return `PICTURES REQUIRED: this question's statement is about real things, so make it visible. Unless the learner declined diagrams or this conversation already shows such a picture, the first time you explain, solve or restate it, ${how}, without being asked. It comes before any table, chart, stored diagram or steps, which may follow. Never use a list of steps in its place.
-Fields: items, 1 to 4 of the main things, each with icon, label (2 to 4 words, such as "Chairs given"), and short strings count, each (price, rate or size of one) and result; the panel writes "count × each = result" under one small picture. Give at least one of the three. total: only when the items really add up. Example item: {"icon":"chair","label":"Chairs given","count":"13","each":"₹100"}.
-Use only the question's own numbers. For an unknown write a letter or "?". Leave out a result until you have worked it out; when a later step finds it, you may show the pictures again with it. Likely icons here: ${things.join(', ')}. All icons: ${OBJECT_ICONS.join(', ')}.${voice ? ' While it is shown, say each label aloud when you come to that thing.' : ''}`
+  if (!thingsIn(question).length) return null
+  return `SMALL PICTURES: the program itself shows the learner small pictures of this question's things, with the given counts and prices, ${voice ? 'on the board as you start' : 'above your first reply'}. Do not draw the same ones again, announce them or read out their data; ${voice ? 'name each thing as you explain it, and it lights up' : 'use the same names for the things'}. Later you may show "objects" with a "result" you have worked out, or any other diagram that helps.`
 }

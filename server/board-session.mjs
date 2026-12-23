@@ -14,6 +14,7 @@ import { diagramIntent } from '../src/lib/diagram-intent.mjs'
  */
 import { logVisual, normalizeVisual } from './visuals.mjs'
 import { POINTABLE, inferCaptionFocus, lastVisualIn, normalizePointAt, pointableParts } from './board.mjs'
+import { showsObjects } from './picture.mjs'
 import { keepsReviewedBoard, reconcileReviewed, requestedDiagram, reviewedOf, reviewedState, stateMention } from './reviewed-visuals.mjs'
 
 export const BOARD_LIMITS = Object.freeze({ captionCues: 40, captionTail: 120, stateTail: 160 })
@@ -56,6 +57,8 @@ export function createBoardSession({ question = null, history = [], send, blocke
   if (visual && question) visual = reconcileReviewed(question, visual)
   let captionTail = ''; let lastFocusKey = ''; let captionCues = 0
   let stateTail = ''; let lastState = null
+  // The question's small pictures (server/picture.mjs), shown once, as Cly starts to answer.
+  let picture = null; let pictureShown = showsObjects(history)
   let shownDiagram = false; let typedRequest = ''; let hidden = false; let hiddenNotified = false
   const states = Boolean(reviewedOf(question)?.states)
   const stateType = reviewedOf(question)?.states?.[0]?.visual.type
@@ -142,6 +145,20 @@ export function createBoardSession({ question = null, history = [], send, blocke
       return found
     },
 
+    setPicture(value) { picture = value },
+
+    /** Puts the question's small pictures on the board in the first reply. Returns them once, or null. */
+    ensurePicture(spoken) {
+      const request = spoken || typedRequest
+      if (!picture || pictureShown || !request || hint() || blocked()) return null
+      this.request(request)
+      if (hidden) return null
+      put(picture); pictureShown = true
+      send({ type: 'guided_cue', id: `picture-${Date.now()}`, visual: picture })
+      logVisual('voice', 'picture', { type: picture.type })
+      return picture
+    },
+
     /** point_at: lights the named parts. Throws (with a short reason) when nothing matches. */
     pointAt(args, id) {
       if (hidden) throw new TypeError('board_hidden')
@@ -159,10 +176,10 @@ export function createBoardSession({ question = null, history = [], send, blocke
       return true
     },
 
-    /** A step list during a reviewed figure's explanation keeps that figure on the board. */
+    /** A step list during a reviewed figure's explanation, or beside the small pictures, keeps them on the board. */
     keepForSteps(spec, id) {
-      if (hidden || spec?.type !== 'steps' || !keepsReviewedBoard(question, visual)) return null
-      const kept = reviewedOf(question).diagram
+      if (hidden || spec?.type !== 'steps' || (visual?.type !== 'objects' && !keepsReviewedBoard(question, visual))) return null
+      const kept = visual.type === 'objects' ? visual : reviewedOf(question).diagram
       put(kept)
       send({ type: 'guided_cue', id, visual: kept })
       return kept
@@ -173,6 +190,7 @@ export function createBoardSession({ question = null, history = [], send, blocke
       if (hidden) return null
       const final = reconcileReviewed(question, checked)
       if (DIAGRAM_TYPES.includes(final.type)) shownDiagram = true
+      if (final.type === 'objects') pictureShown = true
       if (POINTABLE.includes(final.type) && !final.focus) put(final)
       send({ type: 'guided_cue', id, visual: final })
       return final
