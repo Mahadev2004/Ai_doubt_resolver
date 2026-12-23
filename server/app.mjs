@@ -17,7 +17,7 @@ import { resolveQuestionTone, validActiveSeconds } from './tone.mjs'
 import { assessTutorMessage } from './conduct.mjs'
 import { latestExplanationFeedback } from './personalization.mjs'
 import { usageDay, usageSection } from './cost.mjs'
-import { diagramIn, rememberDiagram, storedDiagramNote, withCachedVisual } from './visual-cache.mjs'
+import { diagramIn, objectsNote, rememberDiagram, storedDiagramNote, withCachedVisual } from './visual-cache.mjs'
 import { questionFingerprint } from './reviewed-visuals.mjs'
 
 const PREFIX = '/api/cly'
@@ -557,7 +557,7 @@ export function createApp({ config = loadConfig(), store: suppliedStore, textPro
         const messages = store.listMessages(session.userId, item.conversationId)
         const visualQuestion = effectiveMode(question, item.mode) === 'hint' ? { ...question, mode: 'hint' } : withCachedVisual(store, question, item.mode)
         liveContext = {
-          systemInstruction: [buildTutorInstruction(question, { mode: item.mode, language: settings.selectedLanguage, voice: true, teachingStyle: settings.style, learnerProfile, explanationFeedback: latestExplanationFeedback(messages, { hint: effectiveMode(question, item.mode) === 'hint' }) }), storedDiagramNote(visualQuestion, { voice: true })].filter(Boolean).join('\n\n'),
+          systemInstruction: [buildTutorInstruction(question, { mode: item.mode, language: settings.selectedLanguage, voice: true, teachingStyle: settings.style, learnerProfile, explanationFeedback: latestExplanationFeedback(messages, { hint: effectiveMode(question, item.mode) === 'hint' }) }), objectsNote(visualQuestion, { voice: true }), storedDiagramNote(visualQuestion, { voice: true })].filter(Boolean).join('\n\n'),
           visualQuestion,
           onVisual: (visual, request) => rememberDiagram(store, question, request, visual, effectiveMode(question, item.mode)),
           ...(item.preferenceInputs?.teachingStyle === undefined ? {initialActiveSeconds:item.preferenceInputs?.activeSeconds,getTeachingTone:seconds=>resolveQuestionTone(store,session.userId,question.id,seconds).style}:{}),

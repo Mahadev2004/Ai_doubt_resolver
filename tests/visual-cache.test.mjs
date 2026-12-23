@@ -147,3 +147,15 @@ test('a voice ticket explains the daily limit instead of failing at the connecti
   assert.equal(ticket.status, 429)
   assert.equal(ticket.data.error.code, 'DAILY_LIMIT')
 })
+
+test('a question about real things is told to show their pictures; algebra, a figure and a hint are not', async () => {
+  const { objectsNote, thingsIn } = await import('../server/visual-cache.mjs')
+  const { normalizeVisual } = await import('../server/visuals.mjs')
+  const chairs = { section: 'QA', stem: 'A dealer gives 13 chairs for the price of 12. The cost of each chair is Rs 100.' }
+  assert.deepEqual(thingsIn(chairs), ['chair', 'coin'])
+  assert.match(objectsNote(chairs, { voice: true }), /PICTURES REQUIRED/)
+  assert.equal(objectsNote({ ...chairs, mode: 'hint' }), null)
+  assert.equal(objectsNote({ section: 'QA', stem: 'If a - 6b = 4, find a.' }), null)
+  assert.equal(objectsNote({ section: 'QA', stem: 'A triangle has a side of 12 km.' }), null)
+  assert.deepEqual(normalizeVisual({ type: 'objects', items: [{ icon: 'chairs', label: 'Chairs given', count: 13, each: '₹100' }] }, chairs), { type: 'objects', items: [{ icon: 'chair', label: 'Chairs given', count: '13', each: '₹100' }] })
+})

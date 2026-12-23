@@ -7,7 +7,7 @@ import { lastGeometryIn, sanitizeVisuals, visualFence } from './visuals.mjs'
 import { requestedDiagram } from './reviewed-visuals.mjs'
 import { identityReply, isIdentityQuestion } from './conduct.mjs'
 import { usageSection } from './cost.mjs'
-import { cachedDiagramNote, diagramIn, storedDiagramNote, withStoredDiagram } from './visual-cache.mjs'
+import { cachedDiagramNote, diagramIn, objectsNote, storedDiagramNote, withStoredDiagram } from './visual-cache.mjs'
 import { repairEscapedBreaks } from '../src/lib/math-transcript.mjs'
 
 export class ProviderError extends Error {
@@ -74,7 +74,7 @@ export function buildTextRequest(question, message, history, options = {}) {
   const explanationFeedback = options.explanationFeedback === undefined
     ? latestExplanationFeedback(history, { hint: effectiveMode(question, options.mode) === 'hint' }) : options.explanationFeedback
   return {
-    systemInstruction: { parts: [{ text: [buildTutorInstruction(question, { ...options, explanationFeedback }), diagramIntent(message) === 'hide' ? 'The learner explicitly requests no diagram. Use words and symbolic maths only; no visual blocks.' : effectiveMode(question, options.mode) === 'hint' ? null : cachedDiagramNote(question, message) ?? storedDiagramNote(question)].filter(Boolean).join('\n\n') }] },
+    systemInstruction: { parts: [{ text: [buildTutorInstruction(question, { ...options, explanationFeedback }), diagramIntent(message) === 'hide' ? 'The learner explicitly requests no diagram. Use words and symbolic maths only; no visual blocks.' : effectiveMode(question, options.mode) === 'hint' ? null : [objectsNote(question), cachedDiagramNote(question, message) ?? storedDiagramNote(question)].filter(Boolean).join('\n\n')].filter(Boolean).join('\n\n') }] },
     contents: [...previous.map(turn => ({ role: turn.role, parts: [{ text: turn.text }] })), { role: 'user', parts: [{ text: message }] }],
     generationConfig: {
       maxOutputTokens: 4096,

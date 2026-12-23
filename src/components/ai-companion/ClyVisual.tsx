@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, createContext, useContext, type ReactNode, type KeyboardEvent } from 'react'
+import { Apple, Bike, BookOpen, Bus, CalendarDays, Car, Clock, Cog, Droplet, Factory, House, Landmark, Mail, Milk, Package, PawPrint, Pen, Plane, Shapes, Ship, Shirt, ShoppingBag, Smartphone, Store, Ticket, TrainFront, TreePine, Trophy, Truck, User, Utensils, Volleyball, type LucideIcon } from 'lucide-react'
 import { ClyMathText } from './ClyMathText'
 import { diagramLabelText, vertexLabel } from './diagram-labels'
 
@@ -21,7 +22,8 @@ type TableVisual = { type: 'table'; columns: string[]; rows: string[][]; active:
 type Arrangement = { type: 'arrangement'; layout: 'row' | 'circle'; items: { label: string; active?: boolean }[]; caption?: string }
 type Ratio = { type: 'ratio'; groups: { label: string; parts: { label: string; value: number }[] }[]; unit?: string; caption?: string }
 type EquationVisual = { type: 'equation'; terms: { label: string; active?: boolean }[]; caption?: string }
-export type ClyVisualSpec = (ClyHighlight | Steps | NumberLine | Venn | BarChart | Geometry | TableVisual | Arrangement | Ratio | EquationVisual) & { focusTargets?:string[]; hiddenTargets?:string[] }
+type Objects = { type: 'objects'; items: { icon: string; label: string; count?: string; each?: string; result?: string }[]; total?: string; caption?: string }
+export type ClyVisualSpec = (Objects | ClyHighlight | Steps | NumberLine | Venn | BarChart | Geometry | TableVisual | Arrangement | Ratio | EquationVisual) & { focusTargets?:string[]; hiddenTargets?:string[] }
 const PartContext = createContext<{focus:string[];hidden:string[];ask?:(label:string)=>void}>({focus:[],hidden:[]})
 function useParts(){const p=useContext(PartContext);return (id:string,label:string)=>({ 'data-cly-part':id, 'data-cly-focused':p.focus.includes(id)?'true':undefined, style:{opacity:p.hidden.includes(id)?0:p.focus.length&&!p.focus.includes(id)?0.36:1,visibility:p.hidden.includes(id)?'hidden' as const:undefined,cursor:p.ask?'pointer':undefined,transition:'opacity 140ms'}, ...(p.ask&&!p.hidden.includes(id)?{role:'button',tabIndex:0,'aria-label':'Ask about '+label,onClick:()=>p.ask?.(label),onKeyDown:(e:KeyboardEvent)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();p.ask?.(label)}}}:{})})}
 
@@ -235,6 +237,31 @@ function EquationView({ visual, ask }: { visual: EquationVisual; ask?: (label: s
   return <Frame caption={visual.caption} label="Highlighted equation"><div className="flex flex-wrap items-baseline gap-1 font-mono text-sm">{visual.terms.map((term,i)=><span key={i} {...part("term:"+i,term.label)} className={term.active ? 'rounded bg-indigo-tint px-1 font-semibold ring-1 ring-indigo/40' : ''}><ClyMathText text={"\\("+term.label+"\\)"} preserveWhitespace={false} /></span>)}</div></Frame>
 }
 
+const OBJECT_ICONS: Record<string, LucideIcon> = { person: User, book: BookOpen, pen: Pen, fruit: Apple, box: Package, car: Car, bus: Bus, truck: Truck, train: TrainFront, plane: Plane, boat: Ship, bike: Bike, house: House, shop: Store, factory: Factory, machine: Cog, ticket: Ticket, bottle: Milk, water: Droplet, clock: Clock, day: CalendarDays, shirt: Shirt, phone: Smartphone, bag: ShoppingBag, animal: PawPrint, tree: TreePine, bank: Landmark, ball: Volleyball, trophy: Trophy, letter: Mail, food: Utensils }
+/** A small picture of a thing in the question (names: OBJECT_ICONS in server/visuals.mjs). */
+function ObjectIcon({ name }: { name: string }) {
+  const own = name === 'chair' ? <path d="M7 3v18M7 13h10v8" /> : name === 'table' ? <path d="M2 8h20M5 8v12M19 8v12M5 12h14" /> : name === 'coin' ? <><circle cx={12} cy={12} r={9} /><path d="M9 8h6M9 11h6M9 8c5 0 5 5.5 0 5.5l4.5 4" /></> : null
+  if (own) return <svg aria-hidden viewBox="0 0 24 24" className="size-20" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">{own}</svg>
+  const Icon = OBJECT_ICONS[name] ?? Shapes
+  return <Icon aria-hidden className="size-20" strokeWidth={1.3} />
+}
+function ObjectsView({ visual }: { visual: Objects }) {
+  const part = useParts()
+  const math = (value: string) => <ClyMathText text={diagramLabelText(value)} preserveWhitespace={false} />
+  return <Frame caption={visual.caption} label="Things in the question"><div className="flex flex-wrap items-stretch justify-center gap-x-4 gap-y-3 py-2">
+    {visual.items.map((item, i) => <div key={i} className="contents">
+      {i && visual.total ? <span aria-hidden className="self-center text-xl text-ink-muted">+</span> : null}
+      <div {...part('item:' + i, [item.label, [item.count, item.each].filter(Boolean).join(' × '), item.result].filter(Boolean).join(', '))} className="flex min-w-32 max-w-56 flex-col items-center rounded-xl bg-paper-2 px-4 py-3 text-center">
+        <span className="text-indigo"><ObjectIcon name={item.icon} /></span>
+        {item.count || item.each ? <span className="mt-2 text-xl font-semibold tabular-nums text-ink">{item.count ? math(item.count) : null}{item.count && item.each ? ' × ' : null}{item.each ? math(item.each) : null}</span> : null}
+        {item.result ? <span className="text-lg font-semibold tabular-nums text-indigo">{item.count || item.each ? '= ' : null}{math(item.result)}</span> : null}
+        <span className="mt-1 text-xs text-ink-2">{item.label}</span>
+      </div>
+    </div>)}
+    {visual.total ? <><span aria-hidden className="self-center text-xl text-ink-muted">=</span><span {...part('total', 'Total: ' + visual.total)} className="self-center rounded-xl bg-indigo-tint px-4 py-3 text-xl font-semibold text-ink">{math(visual.total)}</span></> : null}
+  </div></Frame>
+}
+
 /** Parses a ```cly-visual block; returns null for anything unexpected. */
 export function parseClyVisual(source: string): ClyVisualSpec | null {
   try {
@@ -249,6 +276,7 @@ function ClyVisualBody({ visual }: { visual: ClyVisualSpec }) {
     if (visual.type === 'arrangement' && Array.isArray(visual.items) && visual.items.length > 1) return <ArrangementView visual={visual} />
     if (visual.type === 'ratio' && Array.isArray(visual.groups) && visual.groups.length && visual.groups.every(g => Array.isArray(g.parts) && g.parts.length && g.parts.some(p => p.value > 0))) return <RatioView visual={visual} />
     if (visual.type === 'equation' && Array.isArray(visual.terms)) return <EquationView visual={visual} />
+    if (visual.type === 'objects' && Array.isArray(visual.items) && visual.items.length) return <ObjectsView visual={visual} />
     if (visual.type === 'highlight') return <Highlight visual={visual} />
     if (visual.type === 'steps' && Array.isArray(visual.steps)) return <StepFlow visual={visual} />
     if (visual.type === 'number_line' && Array.isArray(visual.points)) return <NumberLineView visual={visual} />
