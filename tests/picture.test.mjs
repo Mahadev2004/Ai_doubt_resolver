@@ -22,7 +22,7 @@ test('a picture holds only numbers the question gives', () => {
 test('a picture is drawn once for everyone, retried when busy, and never breaks the reply', async () => {
   const kept = new Map(); let calls = 0
   const store = { getCachedVisual: key => kept.get(key) ?? null, saveCachedVisual: (key, value) => { kept.set(key, value); return true } }
-  const draw = (c, q, options) => drawPicture(c, q, { ...options, fetchImpl: async () => { calls++; return calls === 1 ? new Response('{}', { status: 503 }) : reply({ items: calls === 2 ? items : [{ note: 1, words: '', ok: true }, { note: 2, words: '', ok: true }] }) } })
+  const draw = (c, q, options) => drawPicture(c, q, { ...options, fetchImpl: async () => { calls++; return calls === 1 ? new Response('{}', { status: 503 }) : reply({ items: calls === 2 ? items : [{ note: 1, why: '', verdict: 'right' }, { note: 2, why: '', verdict: 'right' }] }) } })
   let tokens = 0
   const pictureOf = createPictures({ config, store, draw })
   const [a, b] = await Promise.all([pictureOf(question, { onUsage: n => { tokens += n } }), pictureOf(question)])
@@ -85,8 +85,8 @@ test('a voice call shows the picture first, even when Cly only calls for a list 
 
 test('an item the check does not confirm is left out, and "no picture" is remembered', async () => {
   const answers = checks => { let n = 0; return async () => reply({ items: n++ ? checks : items }) }
-  const one = await drawPicture(config, question, { fetchImpl: answers([{ note: 1, words: 'gives 13 chairs', ok: true }, { note: 2, words: '', ok: false }]) })
-  assert.deepEqual(one.items.map(item => item.label), ['Chairs given'])
+  const one = await drawPicture(config, question, { fetchImpl: answers([{ note: 1, why: '', verdict: 'price_wrong' }, { note: 2, why: '', verdict: 'wrong' }]) })
+  assert.deepEqual(one.items, [{ icon: 'chair', label: 'Chairs given', count: '13' }])
   const kept = new Map(); let drawn = 0
   const store = { getCachedVisual: key => kept.get(key) ?? null, saveCachedVisual: (key, value) => kept.set(key, value) }
   const pictureOf = createPictures({ config, store, draw: async (c, q) => { drawn++; return drawPicture(c, q, { fetchImpl: answers([]) }) } })
