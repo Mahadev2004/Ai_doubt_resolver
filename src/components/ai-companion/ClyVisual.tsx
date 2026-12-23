@@ -252,7 +252,7 @@ function ObjectsView({ visual }: { visual: Objects }) {
     {visual.items.map((item, i) => <div key={i} className="contents">
       {i && visual.total ? <span aria-hidden className="self-center text-sm text-ink-muted">+</span> : null}
       <div {...part('item:' + i, [item.label, [item.count, item.each].filter(Boolean).join(' × '), item.result].filter(Boolean).join(', '))} className="flex max-w-40 flex-col items-center rounded-lg px-2 py-1 text-center">
-        <span className="text-indigo"><ObjectIcon name={item.icon} /></span>
+        <span className="text-ink"><ObjectIcon name={item.icon} /></span>
         {item.count || item.each ? <span className="mt-0.5 text-sm font-semibold tabular-nums text-ink">{item.count ? math(item.count) : null}{item.count && item.each ? ' × ' : null}{item.each ? math(item.each) : null}</span> : null}
         {item.result ? <span className="text-sm font-semibold tabular-nums text-indigo">{item.count || item.each ? '= ' : null}{math(item.result)}</span> : null}
         <span className="text-xs leading-4 text-ink-2">{item.label}</span>
