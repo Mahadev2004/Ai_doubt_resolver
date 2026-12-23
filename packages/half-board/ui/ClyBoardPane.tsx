@@ -3,13 +3,21 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
-import { api, type Question } from '@/lib/cly-api'
-import { cn } from '@/lib/utils'
-import { ClyMarkdown } from './ClyMarkdown'
-import { CLY_HIGHLIGHT_EVENT, type ClyHighlight } from './ClyVisual'
+import { CLY_HIGHLIGHT_EVENT, ClyMarkdown, api, cn, type ClyHighlight, type Question } from '../host'
 
 /** The website's bridge adds these to the question's text for Cly; they are not part of the question. */
 const FOR_CLY = /\n\n(?:Authored hint:|Student's recorded answer:|Server-checked verdict:)/
+
+/** The next reply clears the board a moment before it draws: the pane waits that long, so the page does not flash through. */
+export function useHeldPane(onBoard: boolean) {
+  const [held, setHeld] = useState(false)
+  useEffect(() => {
+    if (onBoard) { setHeld(true); return }
+    const timer = window.setTimeout(() => setHeld(false), 1200)
+    return () => clearTimeout(timer)
+  }, [onBoard])
+  return held
+}
 
 /**
  * The left half of the screen while Cly teaches on the board (owner, 22 Dec 2026): the question

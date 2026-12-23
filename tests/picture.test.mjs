@@ -3,7 +3,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createBoardSession } from '../server/board-session.mjs'
 import { attachLiveSession } from '../server/live.mjs'
-import { createPictures, drawPicture, readPicture, withPicture } from '../server/picture.mjs'
+import { readPicture } from '../packages/small-pictures/server/pictures.mjs'
+import { createPictures, drawPicture, withPicture } from '../server/picture.mjs'
 
 const question = { id: 'p1', section: 'QA', stem: 'A shopkeeper gives 13 chairs for the price of 12 chairs. Each chair costs Rs 1,000. Find the marked price.' }
 const items = [{ icon: 'chair', label: 'Chairs given', count: '13', each: '₹1000' }, { icon: 'chair', label: 'Chairs paid for', count: '12', each: '?' }]

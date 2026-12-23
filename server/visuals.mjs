@@ -1,4 +1,6 @@
 import { diagramIntent } from '../src/lib/diagram-intent.mjs'
+import { OBJECT_ICONS, cleanText as text, normalizeObjects } from '../packages/small-pictures/server/icons.mjs'
+export { OBJECT_ICONS }
 /**
  * Visual explanations (Cly 1.9.0).
  *
@@ -10,19 +12,7 @@ import { diagramIntent } from '../src/lib/diagram-intent.mjs'
 export const VISUAL_FENCE = 'cly-visual'
 export const VISUAL_LIMITS = Object.freeze({ perReply: 3, focusPerReply: 6, label: 48, caption: 160, quote: 300, context: 80 })
 export const VISUAL_TYPES = Object.freeze(['highlight', 'steps', 'number_line', 'venn', 'bar_chart', 'geometry', 'focus', 'table', 'arrangement', 'ratio', 'equation', 'objects'])
-/** Things the panel has a small picture of (ObjectIcon in ClyVisual.tsx); anything else is drawn as a plain shape. */
-export const OBJECT_ICONS = Object.freeze(['chair', 'table', 'person', 'book', 'pen', 'fruit', 'box', 'coin', 'car', 'bus', 'truck', 'train', 'plane', 'boat', 'bike', 'house', 'shop', 'factory', 'machine', 'ticket', 'bottle', 'water', 'clock', 'day', 'shirt', 'phone', 'bag', 'animal', 'tree', 'bank', 'ball', 'trophy', 'letter', 'food', 'thing'])
-const ICON_WORDS = { man: 'person', men: 'person', woman: 'person', women: 'person', boy: 'person', girl: 'person', people: 'person', student: 'person', worker: 'person', friend: 'person', customer: 'person', apple: 'fruit', mango: 'fruit', orange: 'fruit', pencil: 'pen', packet: 'box', carton: 'box', rupee: 'coin', money: 'coin', cow: 'animal', horse: 'animal', milk: 'bottle', tap: 'water', pipe: 'water', tank: 'water', store: 'shop', cycle: 'bike', bicycle: 'bike', hour: 'clock', loan: 'bank' }
-
-const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g
 const plain = value => value && typeof value === 'object' && !Array.isArray(value)
-function text(value, max, { required = false } = {}) {
-  if (value === undefined || value === null || value === '') { if (required) throw new TypeError('Missing text.'); return undefined }
-  if (typeof value !== 'string' && typeof value !== 'number') throw new TypeError('Invalid text.')
-  const clean = String(value).replace(CONTROL, ' ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim()
-  if (!clean) { if (required) throw new TypeError('Missing text.'); return undefined }
-  return clean.slice(0, max)
-}
 function number(value) {
   const result = typeof value === 'string' && value.trim() ? Number(value) : value
   if (typeof result !== 'number' || !Number.isFinite(result) || Math.abs(result) > 1e12) throw new TypeError('Invalid number.')
@@ -142,20 +132,7 @@ const NORMALIZERS = {
     })
     return { type: 'ratio', groups, ...(label(spec.unit) ? { unit: label(spec.unit) } : {}) }
   },
-  /** Countable things as small pictures: one chair with "13 × ₹100" under it. */
-  objects(spec) {
-    const icon = value => {
-      const word = (text(value, 24) ?? '').toLowerCase(); const one = word.replace(/s$/, '')
-      return [word, one, ICON_WORDS[word], ICON_WORDS[one]].find(name => OBJECT_ICONS.includes(name))
-    }
-    const items = list(spec.items, 1, 8).slice(0, 4).map(item => {
-      const name = text(item.label, 32, { required: true })
-      const facts = Object.fromEntries(['count', 'each', 'result'].flatMap(key => { const value = text(item[key], 24); return value ? [[key, value]] : [] }))
-      if (!Object.keys(facts).length) throw new TypeError('objects.items: count, each or result needed')
-      return { icon: icon(item.icon) ?? icon(name.split(' ').at(-1)) ?? 'thing', label: name, ...facts }
-    })
-    return { type: 'objects', items, ...(text(spec.total, 48) ? { total: text(spec.total, 48) } : {}) }
-  },
+  objects: normalizeObjects,
   equation(spec) {
     const terms = list(spec.terms, 1, 16).map(term => ({
       label: text(plain(term) ? term.label : term, 64, { required: true }),

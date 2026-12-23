@@ -56,7 +56,7 @@ test('late final cue is not stranded when no further PCM arrives',()=>{
 })
 
 test('equations stay pinned on the board after later steps and across a follow-up on the same diagram',async()=>{
- const { pinnedEquations } = await import('../src/components/ai-companion/ClyGuidedStage.tsx')
+ const { pinnedEquations } = await import('../packages/half-board/ui/ClyGuidedStage.tsx')
  const events=[];const t=new GuidedTimeline(e=>events.push(e))
  const eq=(id,latex)=>({id,latex})
  t.enqueue({id:'fig',visual:{type:'bar_chart'}},0,0);t.audio({duration:1},0)
