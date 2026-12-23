@@ -16,7 +16,7 @@ const WORDS = 'zero one two three four five six seven eight nine ten eleven twel
 const source = question => [question?.context, question?.stem, ...(Array.isArray(question?.options) ? question.options.map(option => typeof option === 'string' ? option : option?.text) : [])].filter(Boolean).join('\n')
 
 /** Stored beside the question's diagram, under a key of its own. Raise the number to have every picture drawn again. */
-export const pictureKey = question => questionFingerprint({ stem: `[small pictures 4] ${question?.stem ?? ''}`, context: question?.context })
+export const pictureKey = question => questionFingerprint({ stem: `[small pictures 5] ${question?.stem ?? ''}`, context: question?.context })
 
 /** Whether every number in this short text is one the question gives, in digits or as a word. */
 function given(value, text) {
@@ -43,6 +43,7 @@ const prompt = question => `You are a teacher at a blackboard, about to explain 
 - Put how many and the price or rate of one TOGETHER in one item; never give a price an item of its own when the statement also counts that thing. Example: "13 pens are sold for the price of 12 pens, each costing Rs 5, at 10% off the list price" is exactly two items: "Pens given" count "13" each "₹5 cost", and "Pens paid for" count "12" each "list price − 10%".
 - label: 2 to 4 plain words. count: how many or how much ("13", "200 L"). each: the price, rate, size or share of one, in at most 22 characters ("₹100", "30% acid", "24 days"); in words when its number is what is asked ("marked price"). Leave out a field the statement does not give; every item needs count or each.
 - count × each must be a real amount in the story, true for THAT group: 13 pens handed over cost the seller 13 × ₹5; the buyer pays 12 × the reduced price. Never pair a count with a price that belongs to the other group. If no price clearly belongs, leave each out.
+- Never drop a word that changes the amount or says which one it is: count "more than 10", not "10"; each "discounted price", not "marked price", when a discount applies; label "Segment C–D full", not "Occupancy".
 - each is one short value, never a list. Several choices (types, sizes) are separate items with a count only.
 - Only facts the statement gives, copied exactly. Never work anything out, never hint at the method or the answer. For an unknown amount use "?".
 - meaning: first write in one plain sentence what count × each stands for in the story, and check it against the statement; fix the item if it is not true.
