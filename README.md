@@ -210,6 +210,7 @@ Model names above are the repository's configured choices, not a guarantee that 
 
 ```text
 Ai_doubt_resolver/
+├── packages/                Half board, small pictures and hand cursor: one folder and README each
 ├── server/                  Node tutor, auth, Gemini, teaching policies, storage
 │   ├── app.mjs              HTTP routes and voice session orchestration
 │   ├── live.mjs             Streaming voice, tools and transcript handling
@@ -291,6 +292,7 @@ Follow [the complete integration guide](integration/README.md) for the exact hos
 | `ClyTutorMount.tsx`, `ClyDashboardMount.tsx` under `integration/nextjs/` | Copy into the host's Cly tutor component namespace. |
 | Remaining Next.js bridge/helper files | Place under the documented `src/lib/cly-tutor/` paths and mount the two bridge routes. |
 | `src/audio/` | Copy the shared audio modules. |
+| `packages/half-board/` and `packages/small-pictures/` | Same paths at the website's root, beside `src/`: Cly's components and server import them. See their READMEs for `host.ts` and Tailwind. |
 | `src/lib/cly-api.ts`, `doubt-log.ts`, `math-types.ts`, `math-transcript.mjs`, `math-transcript.d.mts` | Copy into the corresponding host library paths. Keep compatible host utilities and design tokens. |
 | `public/ai-companion/cly-orb.png`, `public/audio/pcm16-worklet.js` | Copy to the identical public paths. Optional experimental recogniser also needs `phoneme-worker.mjs`. |
 | `integration/cly-styles.css` | Merge scoped rules; include the component namespace in Tailwind scanning and load KaTeX CSS. |

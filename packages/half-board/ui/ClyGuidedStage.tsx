@@ -1,9 +1,6 @@
 'use client'
 import { memo, useEffect, useRef, useState } from 'react'
-import type { GuidedStep } from '@/audio/guided-timeline'
-import { ClyVisual, type ClyVisualSpec } from './ClyVisual'
-import { ClyMathText } from './ClyMathText'
-import { readMathSnippets } from '@/lib/math-types'
+import { ClyMathText, ClyVisual, readMathSnippets, type ClyVisualSpec, type GuidedStep } from '../host'
 
 /** Beside the transcript (`fill`) the board has its half of the screen; otherwise it is a strip above it. */
 const frame=(fill:boolean,maxHeight:string)=>({className:fill?'min-h-0 min-w-0 flex-1 bg-paper px-4 py-3':'shrink-0 min-w-0 border-y border-line bg-paper px-3 py-2',style:{display:'flex',flexDirection:'column' as const,...(fill?{}:{maxHeight})}})

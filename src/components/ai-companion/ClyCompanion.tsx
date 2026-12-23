@@ -9,8 +9,8 @@ import { ClyLauncher, VOICE_ORB_SIZE } from './ClyLauncher'
 import { ClyAvatar } from './ClyAvatar'
 import { ClyOrb } from './ClyOrb'
 import { ClyMarkdown } from './ClyMarkdown'
-import { ClyBoardPane } from './ClyBoardPane'
-import { ClyGuidedStage, ClyStaticBoard } from './ClyGuidedStage'
+import { ClyBoardPane, useHeldPane } from '../../../packages/half-board/ui/ClyBoardPane'
+import { ClyGuidedStage, ClyStaticBoard } from '../../../packages/half-board/ui/ClyGuidedStage'
 import { ClyPastChatsButton, ClyUsageButton } from './ClyHistoryControls'
 import { ClyDoubtLogButton } from './ClyDoubtLog'
 import { ClyDashboardOverview } from './ClyDashboardOverview'
@@ -136,14 +136,7 @@ export function ClyCompanion({
   const endVoice = useRef(voice.end)
   endVoice.current = voice.end
   const voiceActive = voice.state !== 'idle'
-  // The next reply clears the board a moment before it draws: the pane waits that long, so the page does not flash through.
-  const onBoard = voice.guided.steps.length > 0
-  const [heldPane, setHeldPane] = useState(false)
-  useEffect(() => {
-    if (onBoard) { setHeldPane(true); return }
-    const timer = window.setTimeout(() => setHeldPane(false), 1200)
-    return () => clearTimeout(timer)
-  }, [onBoard])
+  const heldPane = useHeldPane(voice.guided.steps.length > 0)
   // A new board shows itself; one the learner asked to hide stays folded until they open it.
   useEffect(() => setVisualPinned(!voice.hiddenBoard), [voice.guided.steps[0]?.id, voice.hiddenBoard?.revision])
   const voiceBusy = voice.state === 'starting' || voice.state === 'ending'

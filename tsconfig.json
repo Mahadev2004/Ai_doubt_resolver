@@ -14,6 +14,6 @@
     "types": ["vite/client"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src"],
-  "exclude": ["integration", "node_modules", "dist"]
+  "include": ["src", "packages"],
+  "exclude": ["integration", "packages/*/tests", "node_modules", "dist"]
 }

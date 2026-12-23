@@ -21,7 +21,7 @@ This integration build now matches the testing repository's approved cartoon-ava
 
 Deploy the updated Node service and host companion together: voice protocol adds guided_cue, reply_stopped/reply_resumed, stop_reply and question_activity. Preserve the existing signed bridge, authorization, stable student identity, database and host mounts. The test-only page and Cloudflare review worker are not included.
 
-- Copy the entire companion subtree (including ClyVisual, ClyGuidedStage and use-question-activity) and src/audio including guided-timeline.ts. The UI retains the existing mount props.
+- Copy the entire companion subtree (including ClyVisual and use-question-activity), `packages/half-board` and `packages/small-pictures` at the website's root (see [packages/](../packages/README.md)), and src/audio including guided-timeline.ts. The UI retains the existing mount props.
 - The live board uses provider tool calls and approximate caption-aligned focus; the exact reviewed CAT seating set has validated state recovery. Other sets remain model-generated, subject to validation. No answer disclosure is permitted in hint-only mode.
 - The service retains native Gemini audio/STT and browser echo cancellation. Recognized stop commands are deterministic; Stop reply clears queued playback without closing voice. Foreign caption handling is conservative, not speaker identification.
 - Retain server-only secrets; do not place GEMINI_API_KEY or the signing secret in client code. Do not deploy this change to production until the host typecheck, regression checks and live microphone/visual acceptance tests pass.
