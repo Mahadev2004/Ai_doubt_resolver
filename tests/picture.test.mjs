@@ -102,3 +102,9 @@ test('an item the check does not confirm is left out, and "no picture" is rememb
   assert.deepEqual(simpler.items, [{ icon: 'chair', label: 'Chairs', count: '13' }])
   assert.match(asked[2], /Chairs given: 13 × ₹1000/)
 })
+
+test('money under a label about time is never shown', () => {
+  const asked = { stem: 'Arun finishes a task alone in 24 days and charges Rs 2,160 a day.' }
+  assert.equal(readPicture([{ icon: 'person', label: 'Arun working days', each: '₹2160' }], asked), null)
+  assert.equal(readPicture([{ icon: 'person', label: 'Arun alone', count: '24 days', each: 'Rs 2160 a day' }], asked).items[0].each, '₹2160 a day')
+})
