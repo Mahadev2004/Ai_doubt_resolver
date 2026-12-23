@@ -16,7 +16,7 @@ const WORDS = 'zero one two three four five six seven eight nine ten eleven twel
 const source = question => [question?.context, question?.stem, ...(Array.isArray(question?.options) ? question.options.map(option => typeof option === 'string' ? option : option?.text) : [])].filter(Boolean).join('\n')
 
 /** Stored beside the question's diagram, under a key of its own. Raise the number to have every picture drawn again. */
-export const pictureKey = question => questionFingerprint({ stem: `[small pictures 2] ${question?.stem ?? ''}`, context: question?.context })
+export const pictureKey = question => questionFingerprint({ stem: `[small pictures 3] ${question?.stem ?? ''}`, context: question?.context })
 
 /** Whether every number in this short text is one the question gives, in digits or as a word. */
 function given(value, text) {
@@ -32,12 +32,12 @@ export function readPicture(items, question) {
     if (!item || typeof item.label !== 'string' || !given(item.label, text)) return []
     const facts = Object.fromEntries(['count', 'each'].flatMap(key => typeof item[key] === 'string' && item[key].trim() && item[key].trim().length <= 24 && given(item[key], text) ? [[key, item[key].trim()]] : []))
     return Object.keys(facts).length ? [{ icon: item.icon, label: item.label.trim().slice(0, 32), ...facts }] : []
-  }).slice(0, 4)
+  }).slice(0, 3)
   try { return kept.length ? normalizeVisual({ type: 'objects', items: kept }, question) : null } catch { return null }
 }
 
-const prompt = question => `Choose the small pictures that make this exam question's statement clear at a glance. Each is one icon with a short label and, under it, "count × each".
-- 1 to 4 items, as few as tell the story: the main things the statement counts, prices or measures, in the order it names them.
+const prompt = question => `You are a teacher at a blackboard, about to explain this exam question. Choose the one or two tiny things you would quickly sketch so the statement is clear at a glance. Each is one simple icon with a short label and, under it, "count × each".
+- Usually 1 or 2 items, never more than 3. Only the main thing the question turns on; leave every other detail to your words.
 - Put how many and the price or rate of one TOGETHER in one item; never give a price an item of its own when the statement also counts that thing. Example: "13 pens are sold for the price of 12 pens, each costing Rs 5, at 10% off the list price" is exactly two items: "Pens given" count "13" each "₹5 cost", and "Pens paid for" count "12" each "list price − 10%".
 - label: 2 to 4 plain words. count: how many or how much ("13", "200 L"). each: the price, rate, size or share of one, in at most 22 characters ("₹100", "30% acid", "24 days"); in words when its number is what is asked ("marked price"). Leave out a field the statement does not give; every item needs count or each.
 - Only facts the statement gives, copied exactly. Never work anything out, never hint at the method or the answer. For an unknown amount use "?".
@@ -53,7 +53,7 @@ export async function drawPicture(config, question, { onUsage, fetchImpl = globa
     contents: [{ role: 'user', parts: [{ text: prompt(question) }] }],
     generationConfig: {
       maxOutputTokens: 2048, responseMimeType: 'application/json',
-      responseJsonSchema: { type: 'object', properties: { items: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'object', properties: { icon: { type: 'string', enum: [...OBJECT_ICONS] }, label: { type: 'string' }, count: { type: 'string' }, each: { type: 'string' } }, required: ['icon', 'label'] } } }, required: ['items'] },
+      responseJsonSchema: { type: 'object', properties: { items: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object', properties: { icon: { type: 'string', enum: [...OBJECT_ICONS] }, label: { type: 'string' }, count: { type: 'string' }, each: { type: 'string' } }, required: ['icon', 'label'] } } }, required: ['items'] },
     },
   })
   for (let attempt = 0; ; attempt++) {
