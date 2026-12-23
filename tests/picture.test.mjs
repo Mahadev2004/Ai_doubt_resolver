@@ -93,4 +93,12 @@ test('an item the check does not confirm is left out, and "no picture" is rememb
   assert.equal(await pictureOf(question), null); assert.equal(await pictureOf(question), null)
   assert.equal(drawn, 1)
   assert.equal(readPicture([items[0], items[0]], question).items.length, 1)
+  assert.deepEqual(readPicture([{ icon: 'chair', label: 'Chairs given', count: '13', each: 'chair' }], question).items, [{ icon: 'chair', label: 'Chairs given', count: '13' }])
+  assert.equal(readPicture([{ icon: 'chair', label: 'Chairs', count: '13', each: 'Rs 1,000' }], question).items[0].each, '₹1,000')
+  // Nothing passed the check: one simpler try, told what was refused.
+  const asked = []
+  const replies = [items, [{ note: 1, why: '', verdict: 'wrong' }, { note: 2, why: '', verdict: 'wrong' }], [{ icon: 'chair', label: 'Chairs', count: '13' }], [{ note: 1, why: '', verdict: 'right' }]]
+  const simpler = await drawPicture(config, question, { fetchImpl: async (_url, init) => { asked.push(init.body); return reply({ items: replies.shift() }) } })
+  assert.deepEqual(simpler.items, [{ icon: 'chair', label: 'Chairs', count: '13' }])
+  assert.match(asked[2], /Chairs given: 13 × ₹1000/)
 })
