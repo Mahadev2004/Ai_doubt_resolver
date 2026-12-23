@@ -153,7 +153,7 @@ test('a question about real things is told to show their pictures; algebra, a fi
   const { normalizeVisual } = await import('../server/visuals.mjs')
   const chairs = { section: 'QA', stem: 'A dealer gives 13 chairs for the price of 12. The cost of each chair is Rs 100.' }
   assert.deepEqual(thingsIn(chairs), ['chair', 'coin'])
-  assert.match(objectsNote(chairs, { voice: true }), /PICTURES REQUIRED/)
+  assert.match(objectsNote(chairs, { voice: true }), /SMALL PICTURES/)
   assert.equal(objectsNote({ ...chairs, mode: 'hint' }), null)
   assert.equal(objectsNote({ section: 'QA', stem: 'If a - 6b = 4, find a.' }), null)
   assert.equal(objectsNote({ section: 'QA', stem: 'A triangle has a side of 12 km.' }), null)

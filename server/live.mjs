@@ -363,6 +363,15 @@ export function attachLiveSession(client, options) {
     publishAssistantTranscript();
     return true;
   }
+  /** Puts the question's small pictures on the board and in the reply, once, before anything else is shown. */
+  function ensurePicture() {
+    const visual = board.ensurePicture(userText);
+    if (!visual) return;
+    assistantRawText += `${assistantRawText ? '\n\n' : ''}${visualFence(visual)}\n\n`;
+    publishAssistantTranscript();
+  }
+  // Stored pictures are ready at once; a new one arrives while the learner is still asking.
+  if (visualQuestion && options.picture) void Promise.resolve(options.picture).then(visual => board.setPicture(visual), () => {});
   let setupTimer;
   let sessionTimer;
   // Idle: the near-voice gate keeps sending silence, so audio frames are not activity. Learner
@@ -607,10 +616,11 @@ export function attachLiveSession(client, options) {
           // Typed fields since 1.9.2; a single JSON string ("visual") is still accepted.
           spec = typeof args.visual === 'string' ? JSON.parse(args.visual) : args;
           if (spec?.type === 'stored') { spec = storedDiagram(visualQuestion); if (!spec) throw new Error('no_stored_diagram'); }
+          ensurePicture();
           // A step list during a reviewed figure's explanation keeps that figure on the board.
           const kept = board.keepForSteps(spec, call.id);
           if (kept) {
-            response = { id: call.id, name: VISUAL_TOOL_NAME, response: { displayed: true, parts: board.parts(), note: 'Keep the geometry visible and point at each step.', ...currentTone() } };
+            response = { id: call.id, name: VISUAL_TOOL_NAME, response: { displayed: true, parts: board.parts(), note: 'The figure stays on the board. Point at its parts and explain each step.', ...currentTone() } };
             toolResults.set(call.id, { name: call.name, args: toolArgumentsKey(args), response });
             responses.push(response);
             continue;
@@ -738,7 +748,7 @@ export function attachLiveSession(client, options) {
         if (!content.interrupted) outputActive = true;
         markActive();
         appendTranscript('ASSISTANT', content.outputTranscription.text);
-        if(!discardAssistant)ensureRequestedDiagram();
+        if(!discardAssistant){ensurePicture();ensureRequestedDiagram();}
         board.caption(content.outputTranscription.text, spokenChars);
       }
       if (!discardAssistant && !holdOutput && Array.isArray(content.modelTurn?.parts)) {
@@ -749,6 +759,7 @@ export function attachLiveSession(client, options) {
           if (!audio || typeof mimeType !== 'string' || !/^audio\/pcm(?:;|$)/i.test(mimeType) || (/rate\s*=\s*(\d+)/i.exec(mimeType)?.[1] ?? '24000') !== '24000') {
             void finish('provider_audio', safeLiveError()); return;
           }
+          ensurePicture();
           ensureRequestedDiagram();
           sendClient({ type: 'audio', data, sampleRate: 24000 });
           outputActive = true;
