@@ -49,7 +49,7 @@ export function lastVisualIn(texts) {
   }
   return found
 }
-export const POINTABLE = Object.freeze(['steps', 'number_line', 'venn', 'bar_chart', 'geometry', 'table', 'arrangement', 'ratio', 'equation'])
+export const POINTABLE = Object.freeze(['steps', 'number_line', 'venn', 'bar_chart', 'geometry', 'table', 'arrangement', 'ratio', 'equation', 'objects'])
 export const POINT_LIMITS = Object.freeze({ perSession: 120, labels: 6, segments: 6, points: 8, cells: 8 })
 
 const loose = value => squash(value).replace(/\\(?:left|right|,|;|!|quad)/g, '').replace(/\\(?:frac|dfrac|sqrt|cdot|times|text|mathrm)/g, m => ({ '\\cdot': '*', '\\times': '*' })[m] ?? '').replace(/[\s{}$\\]/g, '').replace(/[×·]/g, '*')
@@ -248,6 +248,10 @@ export function normalizePointAt(spec, current) {
         byIndex('items', current.items.length)
         current.items.forEach((item,i)=>{const person=occupant(item.label);if(named(item.label)||(!emptyName(person)&&named(person))||wanted.some(value=>seatNumber(value)===i+1))add('items',i)})
         break
+      case 'objects':
+        byIndex('items', current.items.length)
+        current.items.forEach((item, i) => { if ([item.label, item.count, item.each, item.result].some(named)) add('items', i) })
+        break
       case 'ratio':
         current.groups.forEach((group, g) => {
           if (named(group.label)) add('groups', g)
@@ -285,6 +289,7 @@ export function pointableParts(current) {
     bar_chart: () => current.bars.map(bar => bar.label),
     table: () => current.columns,
     arrangement: () => current.items.flatMap((item,i)=>['chair '+(i+1),...(emptyName(occupant(item.label))?[]:[occupant(item.label)])]),
+    objects: () => current.items.map(item => item.label),
     ratio: () => current.groups.flatMap(group => [group.label, ...group.parts.map(part => part.label)]),
     equation: () => current.terms.map(term => term.label),
   }[current.type]

@@ -17,7 +17,7 @@ import { POINTABLE, inferCaptionFocus, lastVisualIn, normalizePointAt, pointable
 import { keepsReviewedBoard, reconcileReviewed, requestedDiagram, reviewedOf, reviewedState, stateMention } from './reviewed-visuals.mjs'
 
 export const BOARD_LIMITS = Object.freeze({ captionCues: 40, captionTail: 120, stateTail: 160 })
-const DIAGRAM_TYPES = Object.freeze(['geometry', 'arrangement', 'number_line', 'venn', 'bar_chart', 'ratio'])
+const DIAGRAM_TYPES = Object.freeze(['geometry', 'arrangement', 'number_line', 'venn', 'bar_chart', 'ratio', 'objects'])
 
 /** Converts a validated focus into the stable target ids the guided stage lights up. */
 export function boardCue(visual, focus) {

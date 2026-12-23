@@ -9,7 +9,10 @@ import { diagramIntent } from '../src/lib/diagram-intent.mjs'
  */
 export const VISUAL_FENCE = 'cly-visual'
 export const VISUAL_LIMITS = Object.freeze({ perReply: 3, focusPerReply: 6, label: 48, caption: 160, quote: 300, context: 80 })
-export const VISUAL_TYPES = Object.freeze(['highlight', 'steps', 'number_line', 'venn', 'bar_chart', 'geometry', 'focus', 'table', 'arrangement', 'ratio', 'equation'])
+export const VISUAL_TYPES = Object.freeze(['highlight', 'steps', 'number_line', 'venn', 'bar_chart', 'geometry', 'focus', 'table', 'arrangement', 'ratio', 'equation', 'objects'])
+/** Things the panel has a small picture of (ObjectIcon in ClyVisual.tsx); anything else is drawn as a plain shape. */
+export const OBJECT_ICONS = Object.freeze(['chair', 'table', 'person', 'book', 'pen', 'fruit', 'box', 'coin', 'car', 'bus', 'truck', 'train', 'plane', 'boat', 'bike', 'house', 'shop', 'factory', 'machine', 'ticket', 'bottle', 'water', 'clock', 'day', 'shirt', 'phone', 'bag', 'animal', 'tree', 'bank', 'ball', 'trophy', 'letter', 'food', 'thing'])
+const ICON_WORDS = { man: 'person', men: 'person', woman: 'person', women: 'person', boy: 'person', girl: 'person', people: 'person', student: 'person', worker: 'person', friend: 'person', customer: 'person', apple: 'fruit', mango: 'fruit', orange: 'fruit', pencil: 'pen', packet: 'box', carton: 'box', rupee: 'coin', money: 'coin', cow: 'animal', horse: 'animal', milk: 'bottle', tap: 'water', pipe: 'water', tank: 'water', store: 'shop', cycle: 'bike', bicycle: 'bike', hour: 'clock', loan: 'bank' }
 
 const CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g
 const plain = value => value && typeof value === 'object' && !Array.isArray(value)
@@ -105,7 +108,8 @@ const NORMALIZERS = {
   },
   table(spec) {
     const columns = list(spec.columns, 1, 8).map(x => text(x, 32, { required: true }))
-    const rows = list(spec.rows, 1, 12).map(row => list(row, columns.length, columns.length).map(cell => text(cell, 48) ?? ''))
+    // A row a cell short or long is filled or cut rather than losing the whole table.
+    const rows = list(spec.rows, 1, 12).map(row => { const cells = list(row, 1, 12); return columns.map((_, i) => text(cells[i], 48) ?? '') })
     const active = list(spec.active ?? [], 0, 12).map(cell => {
       const row = number(cell.row); const col = number(cell.col)
       if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || row >= rows.length || col < 0 || col >= columns.length) throw new TypeError('Invalid cell.')
@@ -137,6 +141,20 @@ const NORMALIZERS = {
       return { label: text(group.label, 32, { required: true }), parts }
     })
     return { type: 'ratio', groups, ...(label(spec.unit) ? { unit: label(spec.unit) } : {}) }
+  },
+  /** Countable things as small pictures: one chair with "13 × ₹100" under it. */
+  objects(spec) {
+    const icon = value => {
+      const word = (text(value, 24) ?? '').toLowerCase(); const one = word.replace(/s$/, '')
+      return [word, one, ICON_WORDS[word], ICON_WORDS[one]].find(name => OBJECT_ICONS.includes(name))
+    }
+    const items = list(spec.items, 1, 8).slice(0, 4).map(item => {
+      const name = text(item.label, 32, { required: true })
+      const facts = Object.fromEntries(['count', 'each', 'result'].flatMap(key => { const value = text(item[key], 24); return value ? [[key, value]] : [] }))
+      if (!Object.keys(facts).length) throw new TypeError('objects.items: count, each or result needed')
+      return { icon: icon(item.icon) ?? icon(name.split(' ').at(-1)) ?? 'thing', label: name, ...facts }
+    })
+    return { type: 'objects', items, ...(text(spec.total, 48) ? { total: text(spec.total, 48) } : {}) }
   },
   equation(spec) {
     const terms = list(spec.terms, 1, 16).map(term => ({
@@ -254,6 +272,7 @@ export function visualTargetIds(v) {
     case 'venn': return [...v.sets.map((_,i)=>'set:'+i), ...v.regions.map((_,i)=>'region:'+i), ...(v.outside?['outside']:[])]
     case 'bar_chart': return v.bars.map((_,i)=>'bar:'+i)
     case 'table': return v.rows.flatMap((r,i)=>r.map((_,j)=>'cell:'+i+':'+j))
+    case 'objects': return [...v.items.map((_,i)=>'item:'+i), ...(v.total?['total']:[])]
     case 'arrangement': return v.items.map((_,i)=>'item:'+i)
     case 'ratio': return v.groups.flatMap((g,i)=>g.parts.map((_,j)=>'part:'+i+':'+j))
     case 'equation': return v.terms.map((_,i)=>'term:'+i)
@@ -362,12 +381,13 @@ const SHAPES = `Shapes (JSON, double quotes, numbers as numbers):
 - arrangement: {"type":"arrangement","layout":"row","items":[{"label":"A"},{"label":"?","active":true},{"label":"B"}]} (row or circle, clockwise for circle)
 - ratio: {"type":"ratio","unit":"L","groups":[{"label":"Before","parts":[{"label":"Acid","value":60},{"label":"Water","value":140}]}]}
 - equation: {"type":"equation","terms":[{"label":"a + "},{"label":"b − c","active":true},{"label":" = 12"}]} (literal mathematical fragments, use Unicode operators)
+- objects: {"type":"objects","items":[{"icon":"chair","label":"Chairs","count":"13","each":"₹100"}]}
 - focus: {"type":"focus","segments":[{"from":"A","to":"D"}],"points":[{"id":"D"}],"note":"AD is the altitude to BC"} (the last figure again with these sides and points highlighted; a side not drawn yet is added dashed)`
 
-const WHEN = `Draw a diagram when the learner requests a visual explanation. Also, when you solve or explain a question whose idea a picture makes clearer, add one demonstration diagram without being asked, before the steps it illustrates: time and work or pipes (bar_chart of each one's work per day out of an LCM total, or ratio of efficiencies), time-speed-distance (number_line of positions or meeting point), mixtures, ratios, percentages and profit-loss (ratio), sets (venn), geometry (geometry), seating or order (arrangement), DILR (table). Not for a one-line reply, a pure definition or a hint that would give the answer away; at most one unrequested base diagram per reply. Once a visual exists, always highlight the relevant parts automatically as you explain, without requiring a separate request (at most two base diagrams per reply, plus focus steps):
+const WHEN = `Draw a diagram when the learner requests a visual explanation. Also, when you solve or explain a question whose idea a picture makes clearer, add one demonstration diagram without being asked, before the steps it illustrates: time and work or pipes (bar_chart of each one's work per day out of an LCM total, or ratio of efficiencies), time-speed-distance (number_line of positions or meeting point), mixtures, ratios, percentages and profit-loss (ratio), sets (venn), geometry (geometry), seating or order (arrangement), DILR (table), things that are counted or priced (objects). Not for a one-line reply, a pure definition or a hint that would give the answer away; at most one unrequested base diagram per reply. Once a visual exists, always highlight the relevant parts automatically as you explain, without requiring a separate request (at most two base diagrams per reply, plus focus steps):
 - Geometry or mensuration (triangle, circle, polygon, quadrilateral, coordinates): when a visual is requested, use a complete geometry sketch with the actual circle or polygon, vertex names, given and correctly derived lengths, and angle labels, not a list of steps. Keep the original figure and add relevant computed values when established. Include every point you will need later, such as the foot of an altitude, a midpoint or a centre. Then, for each step that uses particular sides or points, add a focus visual naming them just before you explain that step (up to six focus steps), so the learner sees exactly which sides you mean. If the figure was already shown earlier in this conversation, go straight to focus steps.
-- For a requested visual in other questions, choose a useful diagram or a 2 to 6-step flow. Do not replace an existing geometry sketch with a list of steps merely because a full solution is requested.
-- Sets: venn; inequalities: number_line; comparisons: bar_chart. DILR assignments or comparisons: table (unknown cells "?"); seating/order: arrangement; mixtures, fractions and percentages: ratio (actual part quantities, consistent units); substitution and cancellation: equation (highlight the exact expression). A later visual can show only the updated step. Never draw or highlight if the learner declines; prefer prose when sufficient.
+- For a requested visual in other questions, choose a useful diagram, objects, or else a 2 to 6-step flow. Do not replace an existing geometry sketch with a list of steps merely because a full solution is requested.
+- Sets: venn; inequalities: number_line; comparisons: bar_chart. DILR assignments or comparisons: table (unknown cells "?"); seating/order: arrangement; mixtures, fractions and percentages: ratio (actual part quantities, consistent units); substitution and cancellation: equation (highlight the exact expression); A later visual can show only the updated step. Never draw or highlight if the learner declines; prefer prose when sufficient.
 - When the point depends on particular words of the question, passage or an option (a condition in the stem, an RC line, a DILR clue, why an option fails): highlight those exact words, copied character for character.
 - A positive visual request is a hard priority, even if brief or repeated: diagram, sketch, figure, graph, draw, visual, डायग्राम, डाइग्राम, चित्र, आकृति, ग्राफ, नक्शा, diagram dikhao, diagram ke saath samjhao, bana ke samjhao, figure se samjhao. Recognize Hindi, Roman Hinglish, mixed scripts and speech-recognition variants. In voice call show_visual BEFORE any spoken explanation. Never merely paraphrase the question or claim a diagram is visible without tool success. For a repeated request show the board again even if the diagram was shown earlier. Hint-only limits still apply.
 Skip visuals only for a short reply that does not need one, such as a one-line clarification. Do not describe the visual's data in words; explain what it shows. In hint mode, a visual may point to where to look but must not show the answer or later steps.`
@@ -390,8 +410,9 @@ const VOICE_FIELDS = `show_visual fields by type (every type may add a short cap
 - arrangement: layout ("row" or "circle"), items (2 to 12 objects with label and optional active). Seven chairs means exactly seven entries clockwise including empty seats, e.g. {"type":"arrangement","layout":"circle","items":[{"label":"Empty"},{"label":"Davies"},{"label":"Empty"},{"label":"Bashir"},{"label":"Empty"},{"label":"Aslam"},{"label":"Chhavi"}]}. Never omit an item or a person who moved, never put the whole list in one label, and never swap a requested circle for a table.
 - ratio: groups (label, parts with label and nonnegative value), unit.
 - equation: terms (label, active; literal mathematical fragments).
+- objects: items (icon, label, count, each, result), total.
 - focus: segments (from, to), points (id), note: redraws the last figure with this step's sides and points highlighted.
-A base visual may add targets, element IDs to light first (point:A, line:A:B, circle:0, step:0, point:0 or range:0 on a number line, set:0, region:0, bar:0, cell:0:1, item:0, part:0:1, term:0, quote; zero-based), and hide, answer elements to reveal later (never given data). A diagram request still needs a spoken explanation.`
+A base visual may add targets, element IDs to light first (point:A, line:A:B, circle:0, step:0, point:0 or range:0 on a number line, set:0, region:0, bar:0, cell:0:1, item:0, total, part:0:1, term:0, quote; zero-based), and hide, answer elements to reveal later (never given data). A diagram request still needs a spoken explanation.`
 
 const STRING = { type: 'STRING' }
 const NUMBER = { type: 'NUMBER' }
@@ -401,7 +422,7 @@ const object = properties => ({ type: 'OBJECT', properties })
 
 export const SHOW_VISUAL_DECLARATION = Object.freeze({
   name: 'show_visual',
-  description: 'Display a simple visual in the Cly conversation while you explain: a highlight of the exact words in the question, passage or an option, a step flow, a number line, a Venn diagram, a small bar chart, geometry sketch, assignment table, arrangement, ratio bar or highlighted equation. Invoke as a real function call; never say its arguments or the tool name aloud.',
+  description: 'Display a simple visual in the Cly conversation while you explain: a highlight of the exact words in the question, passage or an option, a step flow, a number line, a Venn diagram, a small bar chart, geometry sketch, assignment table, arrangement, ratio bar, highlighted equation or small pictures of objects with their count and price. Invoke as a real function call; never say its arguments or the tool name aloud.',
   behavior: 'BLOCKING',
   parameters: {
     type: 'OBJECT',
@@ -424,7 +445,8 @@ export const SHOW_VISUAL_DECLARATION = Object.freeze({
       columns: array(STRING), rows: array(array(STRING)),
       active: array(object({ row: NUMBER, col: NUMBER })),
       layout: { type: 'STRING', enum: ['row', 'circle'] },
-      items: array(object({ label: STRING, active: BOOLEAN })),
+      items: array(object({ label: STRING, active: BOOLEAN, icon: STRING, count: STRING, each: STRING, result: STRING })),
+      total: STRING,
       groups: array(object({ label: STRING, parts: array(object({ label: STRING, value: NUMBER })) })),
       terms: array(object({ label: STRING, active: BOOLEAN })),
       segments: array(object({ from: STRING, to: STRING, label: STRING })),

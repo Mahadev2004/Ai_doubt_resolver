@@ -38,7 +38,7 @@ test('instruction size guard: rules may not grow unnoticed', () => {
   for (const voice of [false, true]) {
     const text = buildTutorInstruction(questions.QA[0], { voice })
     const rules = text.slice(0, text.indexOf('SECTION: QA'))
-    assert.ok(rules.length <= 20000, `${voice ? 'voice' : 'text'} rules are ${rules.length} characters`)
+    assert.ok(rules.length <= 20150, `${voice ? 'voice' : 'text'} rules are ${rules.length} characters`)
   }
 })
 
